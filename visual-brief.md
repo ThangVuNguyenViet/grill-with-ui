@@ -71,7 +71,9 @@ controls; the clicks, toggles, and states the design has; plausible fake data fo
 **Diagram** (kind = diagram): draw it with the `archify` skill (workflow, dataflow,
 architecture, sequence, lifecycle/state, ERD, timeline; `explainer` for a system explainer
 with panels), run its `finalize`, and copy the finalized HTML to `<session>/visual.html`;
-it is self-contained. Never screenshot or view the result: the passing `finalize` receipt
+it is self-contained. Keep the candidate as `<session>/visual.archify.json`; a redraw edits
+that file and runs `finalize` again instead of starting over, and reads only the schema for its
+type, not archify's references again. Never screenshot or view the result: the passing `finalize` receipt
 is the check. Only when archify cannot express the topic, fall back to inline SVG with a
 legend and labelled edges.
 
