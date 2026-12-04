@@ -33,10 +33,10 @@ The questions are the source of truth; the visual is derived from them.
 ## The file
 
 `<session>/visual.html`, **one self-contained file**: inline CSS and JS, system fonts, no
-network requests, no external assets except the Mermaid option below. These are artifact
+network requests, no external assets. These are artifact
 requirements; see [Server commands](README.md#server-commands) for the sandbox's security
 guarantees. Before you finish, run `grep -n '://' <session>/visual.html`; the only
-allowed hit is the Mermaid script tag described below.
+allowed hits are archify's credit link and, in the inline SVG fallback, nothing.
 
 Start the file with an HTML comment: the topic, the questions it reflects (id and one
 phrase each), which regions are assumed, and for a redraw what this version changed.
@@ -54,13 +54,26 @@ controls; the clicks, toggles, and states the design has; plausible fake data fo
   fidelity is the goal: someone who uses the app should not be able to tell from the frame
   that it is a prototype. If the app loads a web font, use its nearest system fallback and
   say so in the header comment so the prototype stays usable offline.
-- **A new UI** with nothing to match: the fidelity of a good wireframe. Neutral palette,
-  clear hierarchy, no decoration the design did not decide.
+- **A new UI** with nothing to match: a finished design, not a wireframe. Use the repo's
+  DESIGN.md and tokens when it has them, else design it with the `impeccable` skill (and
+  `design-os-designer` for its checks): real type scale, colour, spacing, every state the
+  design has (empty, loading, error, long text), the visible micro-interactions (hover,
+  focus, press, transitions under 300 ms). A static page is cheap; the polish should be
+  decided here, where it costs least, not found during the build.
+- **Expensive parts stay cheap** (owner, 4 Dec 2026): 3D, shaders, physics, heavy or
+  scroll-driven animation, video, and data at real scale are drawn as still key frames with a
+  one-line note of the motion or behaviour ("cards fan out in a 400 ms spring"). Never
+  build them for the prototype.
+- **Screen flow**: when the prototype has more than one screen, add a small screen-flow
+  graph at the top (screens as nodes, the user action on each edge) whose nodes jump to
+  each screen.
 
-**Diagram** (kind = diagram): inline SVG, or HTML boxes with an SVG arrow layer, with a
-legend; architecture, data flow, sequence, or state, whichever fits the topic. Label the
-edges. Past roughly fifteen nodes hand layout stops working; then you may embed Mermaid from
-a CDN inside the file, with a one-line note in the file that it needs network.
+**Diagram** (kind = diagram): draw it with the `archify` skill (workflow, dataflow,
+architecture, sequence, lifecycle/state, ERD, timeline; `explainer` for a system explainer
+with panels), run its `finalize`, and copy the finalized HTML to `<session>/visual.html`;
+it is self-contained. Never screenshot or view the result: the passing `finalize` receipt
+is the check. Only when archify cannot express the topic, fall back to inline SVG with a
+legend and labelled edges.
 
 ## Reply
 
