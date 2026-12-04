@@ -94,7 +94,8 @@ node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
       "options": [ { "k": "A", "text": "Each queue row counts its own retries",
                      "ratings": { "ux": "good", "correct": "good", "risk": "mixed", "cost": "good" } },
                    { "k": "B", "text": "One counter per device",
-                     "ratings": { "ux": "mixed", "correct": "poor", "risk": "poor", "cost": "good" } } ],
+                     "ratings": { "ux": "mixed", "correct": "poor", "risk": "poor", "cost": "good" },
+                     "pickIf": "Devices, not rows, are what fails: one flaky phone retrying many rows should be capped as a whole." } ],
       "rec": { "option": "A", "why": "A row owning its count needs no join, and one bad device cannot starve the rest. Its weakest axis is risk: there is no global cap." } }
   ]
 }
@@ -258,6 +259,11 @@ decisions in order:
   tokens, latency; never build effort). Replace them only when they clearly do not fit the
   topic (a pricing grill, a promo video), once, in the round 1 patch:
   `"axes": [{ "key": "reach", "name": "Reach" }, …]`. Never change them mid-grill.
+- Give every option that is not recommended a `pickIf`: one sentence on what would have to be true
+  (a fact, a constraint, a scale, a cost, a future need) for it to be the right pick instead. The
+  page shows it as **Pick this if:** under the option. It tells the owner when to come back to the
+  question, and it is what a later session checks before reopening it. Write a real condition,
+  never "if you prefer it"; Your-call questions get one too.
 - Keep ratings and recommendation honest with each other. The `why` names the
   recommendation's **weakest axis** and what it gives up there ("Its weakest axis is risk:
   leaving the format later is a migration"), saying whether a poor `risk` means "could
@@ -514,7 +520,8 @@ below. For the Your-call rule, see Interview method; when changing a rated quest
   "questions": [{
     "id": "q7", "round": 4, "deps": ["q2"], "title": "…", "body": "…",
     "level": "skim|check|careful|yours", "levelReason": "high stakes, close call",  // levelReason required with level
-    "options": [{ "k": "A", "text": "…", "ratings": { "ux": "good|mixed|poor|na", … } }],  // keys from axes; none on "yours"
+    "options": [{ "k": "A", "text": "…", "ratings": { "ux": "good|mixed|poor|na", … },  // keys from axes; none on "yours"
+                  "pickIf": "…" }],                             // required on every option that is not recommended (see below)
     "multi": false,                                             // true: any number of options may be picked
     "rec": { "option": "A", "why": "…" },                       // or { "text": "…", "why": "…" }; multi: { "options": ["A","C"], "why": "…" }
     "status": "open|answered|deferred|reopened", "durable": false, "updated": false,
