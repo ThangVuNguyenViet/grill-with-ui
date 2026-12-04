@@ -83,6 +83,30 @@ function stamp(d = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+// The agent that starts a grill runs in an Orca terminal; remember it so the page's "Open in Orca"
+// button can switch to that terminal (Orca has no deep link to one). Kept in its own file so
+// `patch` never overwrites it. A serve started by the same agent refreshes it.
+function recordAgentTerminal(session, env = process.env) {
+  const terminal = env.ORCA_TERMINAL_HANDLE;
+  if (!terminal) return;
+  writeJson(path.join(session, "orca.json"), { terminal, environment: env.ORCA_ENVIRONMENT || "" });
+}
+function readAgentTerminal(session) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(session, "orca.json"), "utf8")); return j && j.terminal ? j : null; } catch { return null; }
+}
+// `orca terminal switch` picks the tab; `open -a Orca` raises the window.
+function openAgentInOrca(session) {
+  const a = readAgentTerminal(session);
+  if (!a) return { ok: false, error: "This session has no Orca terminal on record." };
+  const orca = process.env.ORCA_CLI_COMMAND || "orca";
+  try {
+    execFileSync(orca, ["terminal", "switch", "--terminal", a.terminal, ...(a.environment ? ["--environment", a.environment] : [])],
+      { stdio: "ignore", timeout: 15000 });
+  } catch { return { ok: false, error: "Orca could not open the agent's terminal." }; }
+  if (process.platform === "darwin") { try { execFileSync("open", ["-a", "Orca"], { stdio: "ignore", timeout: 10000 }); } catch { /* the tab is switched; raising the window is best effort */ } }
+  return { ok: true };
+}
+
 function cmdNew(o) {
   const project = projectRoot(process.cwd());
   const key = keyOf(project);
@@ -100,6 +124,7 @@ function cmdNew(o) {
     project, created: now, agent: { status: "working", since: now }, terms: [], questions: [],
   });
   fs.writeFileSync(path.join(session, "events.jsonl"), "");
+  recordAgentTerminal(session);
   print({ session, key, project, id: path.basename(session), doc: typeof o.doc === "string" ? o.doc : "", intent: typeof o.intent === "string" ? o.intent : "" });
 }
 
@@ -273,6 +298,7 @@ function cmdServe(o) {
     const a = Buffer.from(got), b = Buffer.from(lanToken);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
+  recordAgentTerminal(session);
   const events = path.join(session, "events.jsonl");
   const stateFile = path.join(session, "state.json");
   const serverFile = path.join(session, "server.json");
@@ -349,7 +375,9 @@ function cmdServe(o) {
       // then serve the last parse that worked.
       try { const raw = fs.readFileSync(stateFile, "utf8"); JSON.parse(raw); lastGoodState = raw; } catch { /* keep lastGoodState */ }
       if (lastGoodState === null) return json(res, 404, { error: "no state" });
-      return send(res, 200, lastGoodState, "application/json");
+      let out = lastGoodState;
+      if (readAgentTerminal(session)) { try { out = JSON.stringify({ ...JSON.parse(lastGoodState), canOpenAgent: true }); } catch { /* keep as is */ } }
+      return send(res, 200, out, "application/json");
     }
     if (req.method === "GET" && pathname === "/listener") return json(res, 200, listenerOf(session, selfListening));
     if (req.method === "GET" && pathname === "/events") return send(res, 200, fs.existsSync(events) ? fs.readFileSync(events) : "", "application/x-ndjson");
@@ -370,6 +398,11 @@ function cmdServe(o) {
       fs.appendFileSync(events, line + "\n");
       process.stdout.write(line + "\n"); // this is what wakes the agent
       return json(res, 200, { ok: true, seq });
+    }
+    if (req.method === "POST" && pathname === "/open-agent") {
+      if (!originOk(req, u)) return json(res, 403, { error: "cross-origin request rejected" });
+      const r = openAgentInOrca(session);
+      return json(res, r.ok ? 200 : 409, r);
     }
     if (req.method === "POST" && pathname === "/theme") {
       if (!originOk(req, u)) return json(res, 403, { error: "cross-origin request rejected" });

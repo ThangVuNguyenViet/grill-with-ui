@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-home-"));
-const env = { ...process.env, GRILL_HOME: home };
+const env = { ...process.env, GRILL_HOME: home }; delete env.ORCA_TERMINAL_HANDLE; delete env.ORCA_ENVIRONMENT;
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1257,4 +1257,29 @@ test("serve --open: no opener (headless) or a failing one leaves one stderr note
     await post(s.ready.url, { actions: [{ q: "q1", type: "defer" }] });
     assert.equal(JSON.parse(await s.out.nth(2)).seq, 1, `${why}: stdout untouched`);
   }
+});
+
+test("open-agent: the terminal of the agent that started the grill is recorded, /state says so, POST /open-agent switches to it", async (t) => {
+  const bin = tmp("grill-orca-");
+  const log = join(bin, "calls.log");
+  const fake = join(bin, "orca");
+  writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\n`); chmodSync(fake, 0o755);
+  const orcaEnv = { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_ENVIRONMENT: "brother-vm", ORCA_CLI_COMMAND: fake };
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "X"], { encoding: "utf8", env: orcaEnv, cwd: tmp("grill-oa-") }));
+  assert.deepEqual(JSON.parse(readFileSync(join(session, "orca.json"), "utf8")), { terminal: "term_1", environment: "brother-vm" });
+  const child = spawn(process.execPath, [SERVER, "serve", "--session", session], { env: orcaEnv, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => child.kill());
+  const ready = JSON.parse(await lineReader(child.stdout).nth(1));
+  assert.equal((await (await fetch(ready.url + "state")).json()).canOpenAgent, true);
+  const bad = await fetch(ready.url + "open-agent", { method: "POST", headers: { origin: "https://evil.example" } });
+  assert.equal(bad.status, 403);
+  assert.equal((await fetch(ready.url + "open-agent", { method: "POST" })).status, 200);
+  assert.equal(readFileSync(log, "utf8").trim(), "terminal switch --terminal term_1 --environment brother-vm");
+});
+
+test("open-agent: without an Orca terminal the page is not told it can open one", async (t) => {
+  const { session } = newSession(tmp("grill-oa2-"));
+  const s = await startServe(session); t.after(s.stop);
+  const st = await (await fetch(s.ready.url + "state")).json();
+  assert.equal(st.canOpenAgent, undefined);
 });

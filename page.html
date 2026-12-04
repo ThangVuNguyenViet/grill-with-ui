@@ -287,6 +287,7 @@
     <div class="lv-row"><span class="sdot check lvc-check"></span><b>Check</b><span class="d">Stakes are real but the answer is clear: read the why and confirm.</span></div>
     <div class="lv-row"><span class="sdot skim lvc-skim"></span><b>Skim</b><span class="d">Low stakes: accept unless something jumps out.</span></div>
   </div>
+  <button id="open-agent" type="button" hidden>Open in Orca</button>
   <button id="terms-toggle" type="button">Terms</button>
   <div id="terms"></div>
   <button id="visualize" type="button" hidden>Visualize</button>
@@ -424,6 +425,7 @@ async function poll() {
   setTimeout(poll, 1000);
 }
 function onState() {
+  $("open-agent").hidden = !S.canOpenAgent;
   const key = "grill:" + (S.project || "") + ":" + (S.created || "");
   if (key !== storeKey) { storeKey = key; load(); }
   const handled = Number((S.agent || {}).handled) || 0;
@@ -839,6 +841,10 @@ function renderSend() {
 }
 
 $("send").onclick = send;
+$("open-agent").onclick = async () => {
+  const b = $("open-agent");
+  try { const r = await fetch(withToken("/open-agent"), { method: "POST" }); const j = await r.json().catch(() => ({})); b.title = r.ok ? "" : (j.error || "Not opened"); } catch { b.title = "Not opened"; }
+};
 $("intent").onclick = () => { if ($("intent").classList.contains("show")) { intentOpen = !intentOpen; render(); } };
 $("use-subagent").onchange = (e) => { local.subagent = e.target.checked; commit(); };
 $("visualize").onclick = () => { if (hasVisual()) { local.view = activeView() === "visualize" ? "questions" : "visualize"; commit(); } else visualize(); };
