@@ -286,6 +286,17 @@ decisions in order:
   `durable` shapes only the doc (see Finish); the page shows the level, never `durable`.
 - Stop asking when the tree is walked. Say so with `note`; do not pad with filler questions.
 
+## Review mode (a merge decision)
+
+A session can carry a built review page instead of a question round (software-factory merge gate, sf#610). Put the review
+artifact (`index.html` and its assets) in `<session>/review/` and patch `state.json` with `{"review":{"title":"PR #n","version":1}}`
+plus one question (`q1`: "Merge PR #n?", options Merge / Send back / Hold, each non-recommended one with `pickIf`). The page then
+frames `/review/index.html` full width in its own layout, shows `q1`'s decision card and thread beside it, and keeps the same
+Send, theme, Open in Orca and polling as every other page. A click on a graph node or a diff hunk inside the review sets the
+comment's anchor; the thread message arrives as `[anchor] text`. The listener is plain code (the dispatcher), not an agent: it reads
+`events.jsonl`, records `agent.handled`, writes thread replies as `who: "agent"` and sets `finished.note` (the banner text) once the
+decision is taken.
+
 ## Visualize
 
 The header's **Visualize** button asks for one artifact for the whole grill, the **visual**:

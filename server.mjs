@@ -266,6 +266,17 @@ function openPage(url, command) {
   child.on("exit", (code) => report(code === 0));
   child.unref();
 }
+// ---- review mode ----
+const REVIEW_TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".webm": "video/webm", ".mp4": "video/mp4", ".txt": "text/plain" };
+// A click on a diff hunk, and a node click a graph inside the review posts to the review page, reach the grill page as
+// {grillAnchor: "..."}: the page turns it into the "comment on" anchor of the next thread message.
+const REVIEW_BRIDGE = `<script>(function(){var up=function(a){parent.postMessage({grillAnchor:a},"*")};
+window.addEventListener("message",function(e){var d=e.data;if(d&&d.ndNode&&e.source!==window)up("graph "+(Number(d.ndGraph)+1)+" node "+d.ndNode)});
+document.addEventListener("click",function(e){var h=e.target.closest&&e.target.closest(".nd-hunk-head,.nd-hunk");if(!h)return;
+var head=h.classList.contains("nd-hunk")?h.previousElementSibling:h;if(head)up("hunk "+head.textContent.trim().slice(0,120))},true)})()</script>`;
+const injectReviewBridge = (html) => (html.includes("</body>") ? html.replace("</body>", REVIEW_BRIDGE + "</body>") : html + REVIEW_BRIDGE);
+
 function cmdServe(o) {
   const session = mustSession(o);
   const explicitHost = o.host !== undefined ? (o.host !== true ? String(o.host) : "") : null;
@@ -388,6 +399,22 @@ function cmdServe(o) {
       // visual wherever it is opened (a new tab, a bookmark), so its scripts never get this
       // server's origin and with it /state, /events or a same-origin /send.
       return send(res, 200, fs.readFileSync(visual), "text/html; charset=utf-8", { "content-security-policy": "sandbox allow-scripts" });
+    }
+    if (req.method === "GET" && (pathname === "/review" || pathname.startsWith("/review/"))) {
+      // Review mode: the page body is a built review artifact (index.html and its assets) in <session>/review/.
+      // It keeps its own layout; the page frames it and supplies the decision, the thread and the look.
+      const dir = path.join(session, "review");
+      const rel = decodeURIComponent(pathname.slice("/review".length)).replace(/^\/+/, "") || "index.html";
+      const file = path.resolve(dir, rel);
+      let real = null;
+      try { real = fs.realpathSync(file); } catch { /* missing */ }
+      let rootReal = dir; try { rootReal = fs.realpathSync(dir); } catch { /* no review folder */ }
+      if (!real || (real !== rootReal && !real.startsWith(rootReal + path.sep)) || !fs.statSync(real).isFile()) return json(res, 404, { error: "no such review file" });
+      const type = REVIEW_TYPES[path.extname(real).toLowerCase()] || "application/octet-stream";
+      let body = fs.readFileSync(real);
+      if (path.basename(real) === "index.html" && path.dirname(real) === rootReal) body = injectReviewBridge(body.toString("utf8"));
+      // The page frames this in a sandbox; the header sandboxes it wherever else it is opened, so its scripts never get this server's origin.
+      return send(res, 200, body, type, { "content-security-policy": "sandbox allow-scripts" });
     }
     if (req.method === "POST" && pathname === "/send") {
       if (!originOk(req, u)) return json(res, 403, { error: "cross-origin request rejected" });
@@ -777,6 +804,10 @@ function validateState(s) {
     for (const k of ["durable", "updated"]) check(q, k, bool, `${w}.${k} must be true or false`);
     if ("thread" in q) messages(q.thread, `${w}.thread`);
   });
+  if ("review" in s) {
+    need(isObj(s.review), 'review must be an object ({"title","note","at"}); the page body is <session>/review/index.html');
+    texts(s.review, ["title", "note", "at"], "review");
+  }
   if ("visual" in s) {
     const v = s.visual;
     need(isObj(v), "visual must be an object");

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -1282,4 +1282,33 @@ test("open-agent: without an Orca terminal the page is not told it can open one"
   const s = await startServe(session); t.after(s.stop);
   const st = await (await fetch(s.ready.url + "state")).json();
   assert.equal(st.canOpenAgent, undefined);
+});
+
+test("review mode: <session>/review/ is served under /review/, sandboxed, with the anchor bridge in index.html only; no path escapes it", async (t) => {
+  const { session } = newSession(tmp("grill-rv-"), "Merge PR #1?");
+  const dir = join(session, "review");
+  mkdirSync(dir); writeFileSync(join(dir, "index.html"), "<html><body><h1>Review</h1></body></html>"); writeFileSync(join(dir, "shot.png"), "png");
+  writeFileSync(join(session, "secret.txt"), "no");
+  const patch = spawnSync(process.execPath, [SERVER, "patch", "--session", session], { input: JSON.stringify({ review: { title: "PR #1", version: 1 } }), env, encoding: "utf8" });
+  assert.equal(patch.status, 0, patch.stderr);
+  const s = await startServe(session); t.after(s.stop);
+  const page = await fetch(s.ready.url + "review/index.html");
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-security-policy"), /sandbox/);
+  const html = await page.text();
+  assert.match(html, /<h1>Review<\/h1>/); assert.match(html, /grillAnchor/);
+  assert.equal((await fetch(s.ready.url + "review/")).status, 200);
+  const shot = await fetch(s.ready.url + "review/shot.png");
+  assert.equal(await shot.text(), "png"); assert.doesNotMatch(await (await fetch(s.ready.url + "review/shot.png")).text(), /grillAnchor/);
+  assert.equal((await fetch(s.ready.url + "review/../secret.txt")).status, 404);
+  assert.equal((await fetch(s.ready.url + "review/%2e%2e/secret.txt")).status, 404);
+  assert.equal((await fetch(s.ready.url + "review/nope.html")).status, 404);
+  assert.equal((await (await fetch(s.ready.url + "state")).json()).review.title, "PR #1");
+});
+
+test("review mode: a review that is not an object is rejected by patch", () => {
+  const { session } = newSession(tmp("grill-rv2-"));
+  const r = spawnSync(process.execPath, [SERVER, "patch", "--session", session], { input: JSON.stringify({ review: "x" }), env, encoding: "utf8" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /review must be an object/);
 });

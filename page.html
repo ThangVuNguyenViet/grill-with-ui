@@ -118,6 +118,17 @@
   #visual-wait { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--ink-3); font-size: 14px; background: var(--panel); }
   #visual-wait[hidden], #visual-frame[hidden] { display: none; }
 
+  /* Review mode: the body is a built review artifact in its own layout, full width. The decision card and the thread stack in a right column. */
+  #review { grid-row: 3 / 5; grid-column: 1; display: none; min-height: 0; background: var(--panel); }
+  #review-frame { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+  body.review { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+  body.review #review { display: block; } body.review nav, body.review #visual { display: none; }
+  body.review main { grid-row: 3; grid-column: 2; border-left: 1px solid var(--rule); max-height: 56vh; padding: 22px 24px 16px; }
+  body.review aside { grid-row: 4; grid-column: 2; }
+  body.review footer { grid-row: 5; }
+  body.review .card { max-width: none; } body.review .card h2 { font-size: 22px; } body.review .opts { margin-top: 14px; }
+  body.review .crumb, body.review .title-row #explore, body.review .answer-row, body.review .links, body.review .imp { display: none; }
+  #anchor-line { font-size: 12px; color: var(--ink-3); padding: 0 22px; } #anchor-line a { margin-left: 8px; }
   main { grid-row: 3; grid-column: 2; overflow-y: auto; padding: 36px 44px 60px; background: var(--panel); }
   .card { max-width: 680px; }
   .crumb { font-size: 12px; color: var(--ink-3); display: flex; gap: 12px; flex-wrap: wrap; }
@@ -221,7 +232,8 @@
      that width already fits. */
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; grid-template-rows: none; height: auto; min-height: 100vh; }
-    #banner, header, nav, main, #visual, aside, footer { grid-column: 1 / -1; grid-row: auto; }
+    #banner, header, nav, main, #visual, #review, aside, footer { grid-column: 1 / -1; grid-row: auto; }
+    body.review { grid-template-columns: 1fr; } body.review main { max-height: none; border-left: 0; } #review { height: 70vh; }
 
     /* buttons carry white-space:nowrap; without wrapping they shove the
        status text past the right edge */
@@ -303,6 +315,7 @@
 <nav id="nav"><div class="empty">Connecting…</div></nav>
 <main id="main"></main>
 <section id="visual"><div id="visual-strip"></div><div id="visual-wait" hidden><span class="spin"></span>Drawing the first version…</div><iframe id="visual-frame" title="Visual" sandbox="allow-scripts"></iframe></section>
+<section id="review"><iframe id="review-frame" title="Review" sandbox="allow-scripts"></iframe></section>
 <aside id="aside"></aside>
 <footer>
   <span class="staged-list" id="staged-list"></span>
@@ -393,6 +406,9 @@ function chipRow(o) {
   return chips ? `<div class="chips">${chips}</div>` : "";
 }
 const locked = () => !!(S && S.finished);
+// Review mode: S.review says the page body is the review artifact (/review/), and the one question is the decision on it.
+const isReview = () => !!(S && S.review && typeof S.review === "object");
+const decisionNote = () => (S && S.finished && S.finished.note) || "";
 const visual = () => (S && S.visual && typeof S.visual === "object" ? S.visual : null);
 const hasVisual = () => { const v = visual(); return !!v && (Number(v.version) || 0) >= 1; }; // version 0 = first draw still running, nothing to show
 const drawing = () => { const v = visual(); return v && v.drawing && typeof v.drawing === "object" ? v.drawing : null; };
@@ -457,6 +473,9 @@ function stageKeys(q, keys) {
   const sorted = keys.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b));
   stageAnswer(q.id, { kind: sameKeys(sorted, recKeys(q)) ? "accept" : "option", options: sorted });
 }
+// In review mode a comment carries what it is about ("[graph 1 node pin] why?"); the listener splits the prefix off again.
+const anchored = (t) => (isReview() && local.anchor ? `[${local.anchor}] ${t}` : t);
+window.addEventListener("message", (e) => { const d = e.data; if (isReview() && d && typeof d.grillAnchor === "string" && e.source === $("review-frame").contentWindow) { local.anchor = d.grillAnchor.slice(0, 140); render(); } });
 function stageThread(id, text) { const s = st(id); (s.thread = s.thread || []).push(text); if (local.drafts[id]) delete local.drafts[id].thread; commit(); }
 function stageDefer(id) { const s = st(id); s.defer = true; delete s.answer; delete s.reopen; commit(); }
 function stageReopen(id) { const s = st(id); s.reopen = true; delete s.answer; delete s.defer; commit(); }
@@ -493,7 +512,7 @@ const typedNotes = () => Object.entries(local.drafts).filter(([id, d]) => typed(
 const typedAnswers = () => Object.entries(local.drafts).filter(([id, d]) => id !== "__visual" && typed(d, "free") && byId(id)).map(([id]) => id);
 function carryTyped() {
   for (const { id, text } of typedNotes()) {
-    if (id === "__visual") local.vfeedback.push(text); else (st(id).thread = st(id).thread || []).push(text);
+    if (id === "__visual") local.vfeedback.push(text); else (st(id).thread = st(id).thread || []).push(anchored(text));
     delete local.drafts[id].thread;
   }
   commit();
@@ -540,7 +559,7 @@ async function send() {
   carryTyped();
   const actions = buildActions();
   const j = await post(actions);
-  if (j) { local.pending.push({ seq: j.seq, at: new Date().toISOString(), actions }); local.staged = {}; local.vfeedback = []; confirmFinish = false; commit(); }
+  if (j) { local.pending.push({ seq: j.seq, at: new Date().toISOString(), actions }); local.staged = {}; local.vfeedback = []; confirmFinish = false; local.anchor = ""; commit(); }
 }
 // Finish is not staged: confirming ships everything staged plus the finish action in one event, right away.
 async function finishNow() {
@@ -566,7 +585,7 @@ async function explore(id) {
 }
 
 // ---- rendering ----
-function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", activeView() === "visualize"); renderBanner(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
+function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", !isReview() && activeView() === "visualize"); document.body.classList.toggle("review", isReview()); renderBanner(); renderReview(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
 function tick() { renderStatus(); renderSend(); }
 function withInputs(fn) {
   const act = document.activeElement; const keep = act && act.tagName === "TEXTAREA" ? { id: act.id, s: act.selectionStart, e: act.selectionEnd } : null;
@@ -596,7 +615,8 @@ function withThreadScroll(fn) {
 }
 function renderBanner() {
   const b = $("banner");
-  if (S && S.finished) { b.className = "show done"; b.textContent = `Finished · the design doc was written to ${S.finished.doc || S.doc || "the doc path"}${S.finished.visual ? ", the visual to " + S.finished.visual : ""}${S.finished.at ? " at " + timeOf(S.finished.at) : ""}.`; }
+  if (S && S.finished && isReview()) { b.className = "show done"; b.textContent = decisionNote() || "Answered."; }
+  else if (S && S.finished) { b.className = "show done"; b.textContent = `Finished · the design doc was written to ${S.finished.doc || S.doc || "the doc path"}${S.finished.visual ? ", the visual to " + S.finished.visual : ""}${S.finished.at ? " at " + timeOf(S.finished.at) : ""}.`; }
   else if (gone) { b.className = "show"; b.textContent = "Server gone. Resume the grill from the terminal; this tab reconnects by itself."; }
   else { b.className = ""; b.textContent = ""; }
 }
@@ -625,6 +645,7 @@ function renderHeader() {
 }
 function renderVisualizeButton() {
   const b = $("visualize"); const v = visual(); const lk = locked();
+  if (isReview()) { b.hidden = true; $("subagent-opt").hidden = true; return; }
   $("subagent-opt").hidden = lk; $("use-subagent").checked = useSubagent();
   if (hasVisual()) { b.hidden = false; b.disabled = false; b.title = ""; b.textContent = activeView() === "visualize" ? "Questions" : `Visual · v${esc(v.version)}`; return; }
   if (lk) { b.hidden = true; return; }
@@ -654,6 +675,12 @@ function renderVisual() {
     <span class="right">${busy ? `<span class="spin"></span> regenerating…` : lk ? "" : `<a href="#" id="regen"${regenTitle ? ` title="${esc(regenTitle)}"` : ""}>Regenerate</a>`}</span>`;
   const r = $("regen"); if (r) r.onclick = (e) => { e.preventDefault(); visualize(); };
 }
+function renderReview() {
+  const frame = $("review-frame");
+  if (!isReview()) { if (frame.dataset.v) { frame.removeAttribute("src"); delete frame.dataset.v; } return; }
+  const v = String(S.review.version || S.review.at || "1");
+  if (frame.dataset.v !== v) { frame.dataset.v = v; frame.setAttribute("src", withToken("/review/index.html")); }
+}
 function renderStatus() {
   const dot = $("agent-dot"), txt = $("agent-status");
   txt.parentElement.title = unheard() ? "Sends are saved. The agent picks them up when it listens again (on resume, it replays them in order)." : "";
@@ -665,6 +692,7 @@ function renderStatus() {
   document.querySelector("header").classList.toggle("working", working);
   if (working) { dot.className = "dot working"; txt.innerHTML = `<span class="spin"></span> Agent working · ${fmtMs(Date.now() - Date.parse(a.since || 0))}`; }
   else if (unheard()) { dot.className = "dot unheard"; txt.textContent = "No agent is listening · sends will queue until it resumes"; }
+  else if (isReview()) { dot.className = "dot"; txt.textContent = "Waiting for your decision"; }
   else { dot.className = "dot"; txt.textContent = `Agent waiting for you${a.since ? " · since " + timeOf(a.since) : ""}${a.handled ? " · handled #" + a.handled : ""}`; }
 }
 function renderNav() {
@@ -782,10 +810,11 @@ function renderAside() {
   aside.innerHTML = `
     <div class="head"><h3>Discussion</h3><div class="sub">${esc(q.id).toUpperCase()} · ${esc(q.title)}<span class="count">${thread.length} message${thread.length === 1 ? "" : "s"}</span></div></div>
     <div class="msgs">${explore}${msgs || (explore ? "" : `<div class="empty-thread">Nothing yet. Ask anything about this question; the agent answers here on the next send.</div>`)}</div>
-    ${lk ? "" : `<div class="compose"><textarea id="thread-in" placeholder="Dig deeper on ${esc(q.id).toUpperCase()}…">${esc(d.thread || "")}</textarea><button id="stage-thread" type="button" title="Stage message (⌘↩)">Add to discussion</button></div>`}`;
+    ${lk ? "" : `${isReview() ? `<div id="anchor-line">${local.anchor ? `Comment on: ${esc(local.anchor)}<a href="#" id="anchor-clear">whole PR</a>` : "Comment on: the whole PR"}</div>` : ""}<div class="compose"><textarea id="thread-in" placeholder="${isReview() ? "Comment for the worker…" : `Dig deeper on ${esc(q.id).toUpperCase()}…`}">${esc(d.thread || "")}</textarea><button id="stage-thread" type="button" title="Stage message (⌘↩)">Add to discussion</button></div>`}`;
   aside.querySelectorAll("[data-rm]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); removeThread(q.id, Number(a.dataset.rm)); }));
   if (lk) return;
-  $("stage-thread").onclick = () => { const t = $("thread-in").value.trim(); if (t) stageThread(q.id, t); };
+  const ac = $("anchor-clear"); if (ac) ac.onclick = (e) => { e.preventDefault(); local.anchor = ""; render(); };
+  $("stage-thread").onclick = () => { const t = $("thread-in").value.trim(); if (t) stageThread(q.id, anchored(t)); };
   $("thread-in").oninput = (e) => { (local.drafts[q.id] = local.drafts[q.id] || {}).thread = e.target.value; save(); renderFooter(); };
 }
 function renderFeedback(aside) {
@@ -819,9 +848,9 @@ function renderFooter() {
     : `<span class="sent"><span class="spin"></span>Sent #${lp.seq} · waiting for the agent</span>`;
   const loose = typedAnswers().map((id) => esc(id).toUpperCase());
   const note = loose.length ? ` <span class="warn" id="unstaged-note">${loose.length > 1 ? "Typed answers on " + loose.join(", ") + " are" : "Typed answer on " + loose[0] + " is"} not staged and will not be sent; press Stage text to include ${loose.length > 1 ? "them" : "it"}.</span>` : "";
-  list.innerHTML = locked() ? "This grill is finished." : (n ? `<b>${n} staged</b> · ${parts.join(" · ")}${sent ? " · " + sent : ""}` : sent || "Nothing staged. Pick an option or write in the discussion.") + note;
+  list.innerHTML = locked() ? (isReview() ? "Answered." : "This grill is finished.") : (n ? `<b>${n} staged</b> · ${parts.join(" · ")}${sent ? " · " + sent : ""}` : sent || (isReview() ? "Nothing staged. Pick Merge, Send back or Hold; comments go with it." : "Nothing staged. Pick an option or write in the discussion.")) + note;
   const fa = $("finish-area");
-  if (locked()) fa.innerHTML = "";
+  if (locked() || isReview()) fa.innerHTML = "";
   else if (isFinishing()) fa.innerHTML = `<button id="finish" type="button" disabled><span class="spin"></span>Finishing…</button>`;
   else if (confirmFinish) fa.innerHTML = `<span class="confirm">Finish this grill? Everything staged goes with it; the agent writes the design doc and stops. <button id="finish-yes" class="ready" type="button">Finish grill</button><button id="finish-no" type="button">Cancel</button></span>`;
   else {
@@ -836,7 +865,7 @@ function renderFooter() {
 }
 function renderSend() {
   const { disabled, why } = sendState(); const n = stagedCount(); const b = $("send");
-  b.disabled = disabled; b.textContent = n ? `Send ${n} to Agent` : "Send to Agent";
+  b.disabled = disabled; b.textContent = isReview() ? (n ? `Send ${n}` : "Send") : n ? `Send ${n} to Agent` : "Send to Agent";
   $("send-why").textContent = why;
 }
 
@@ -876,7 +905,7 @@ document.addEventListener("keydown", (e) => {
     const act = document.activeElement;
     const t = act && typeof act.value === "string" ? act.value.trim() : "";
     if (t) {
-      if (act.id === "thread-in") { const q = byId(selected); if (q) { e.preventDefault(); stageThread(q.id, t); return; } }
+      if (act.id === "thread-in") { const q = byId(selected); if (q) { e.preventDefault(); stageThread(q.id, anchored(t)); return; } }
       if (act.id === "free") { const q = byId(selected); if (q) { e.preventDefault(); (local.drafts[q.id] = local.drafts[q.id] || {}).free = ""; stageAnswer(q.id, { kind: "text", text: t }); return; } }
       if (act.id === "feedback-in") { e.preventDefault(); stageFeedback(t); return; }
     }
