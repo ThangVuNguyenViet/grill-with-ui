@@ -405,7 +405,7 @@ function cmdServe(o) {
       if (!tokenOk(u.searchParams.get("t"))) return json(res, 403, { error: "missing or invalid LAN token" });
     }
     if (req.method === "GET" && pathname === "/") {
-      const html = fs.readFileSync(page, "utf8").replace("__GRILL_THEME__", readTheme());
+      const html = fs.readFileSync(page, "utf8").replace("__GRILL_THEME__", readTheme()).replace("/*__GRILL_CSS__*/", fs.readFileSync(path.join(HERE, "grill.css"), "utf8"));
       return send(res, 200, html, "text/html; charset=utf-8");
     }
     if (req.method === "GET" && pathname === "/state") {

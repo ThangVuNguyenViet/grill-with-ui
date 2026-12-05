@@ -1,0 +1,72 @@
+/* grill.css: the one stylesheet for every page the owner sees (owner, 5 Dec 2026: "ALL 1 style, NO MORE CUSTOM CSS").
+   grill-with-ui's page.html, the review pages (software-factory review/) and the dispatcher's ask pages all use it.
+   Colours, fonts and the type scale live only here. Other files hold layout and use these variables. */
+  :root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f4ee, #16130f); --panel: light-dark(#ffffff, #1e1a15); --ink: light-dark(#1f1c18, #ece7dd);
+  --ink-2: light-dark(#625b51, #b3aa9c); --ink-3: light-dark(#9a9285, #7d7568); --rule: light-dark(#e6e0d4, #322c24); --hover: light-dark(#efebe3, #2a241d);
+  --accent: light-dark(#9a3a26, #d9d1c3); --ok: light-dark(#3d6b4a, #7fb08d); --ok-soft: light-dark(#e3eee5, #1f2b22); --ok-deep: light-dark(#2f5a3b, #6ea07c); --ok-pulse: light-dark(#7fb08d, #a9d6b6);
+  --stage: light-dark(#b8791f, #d9a441); --stage-soft: light-dark(#f8ecd2, #2e2616); --warn-soft: light-dark(#fbe9e4, #38211b);
+  /* Text and ticks on an --accent or --ok fill. Those fills turn light in the dark theme, where white on them drops to 3:1 and below. */
+  --on-fill: light-dark(#ffffff, #16130f);
+  /* Importance levels and rating chips. In the dark theme the accent is a neutral off-white, so
+     red means only Decide carefully (its own --careful, which never moves with the accent) or a
+     poor rating. */
+  --accent-soft: light-dark(#fbefeb, #2c2720); --accent-line: light-dark(#e7c9c0, #4a4238);
+  --careful: light-dark(#9a3a26, #e0785c); --careful-soft: light-dark(#fbefeb, #38211b); --careful-line: light-dark(#e7c9c0, #5a2e24); --stage-line: light-dark(#ecd6ae, #4a3a1c);
+  --taste: light-dark(#5d4a86, #b4a2e0); --taste-soft: light-dark(#f1edf7, #251f33); --taste-line: light-dark(#d6cde6, #3d3352);
+  --check-ink: light-dark(#7f5413, #e0b45a); --skim-ink: light-dark(#625b51, #b3aa9c);
+  --chip-g-bg: light-dark(#e3eee5, #1f2b22); --chip-g-ink: light-dark(#2f5a3b, #8fc29d); --chip-g-line: light-dark(#c7dccb, #2f4a36);
+  --chip-x-bg: light-dark(#f8ecd2, #2e2616); --chip-x-ink: light-dark(#7f5413, #e0b45a); --chip-x-line: light-dark(#ead3a2, #4a3a1c);
+  --chip-p-bg: light-dark(#fbe4dd, #38211b); --chip-p-ink: light-dark(#9a3a26, #ec8b72); --chip-p-line: light-dark(#f0c7bb, #5a2e24);
+  --serif: "Iowan Old Style", Charter, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Diff and code: syntax colours come from Shiki (github-light / github-dark) as --shiki-light / --shiki-dark on each token. */
+:root {
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --diff-add: light-dark(#e6f4ea, #1c2b20); --diff-add-mark: light-dark(#3d6b4a, #7fb08d);
+  --diff-del: light-dark(#fbeae6, #33201b); --diff-del-mark: light-dark(#9a3a26, #e0785c);
+}
+.shiki-token, [data-shiki] span { color: var(--shiki-light); }
+:root[data-theme="dark"] .shiki-token, :root[data-theme="dark"] [data-shiki] span { color: var(--shiki-dark); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .shiki-token, :root:not([data-theme="light"]) [data-shiki] span { color: var(--shiki-dark); } }
+
+/* Base type, shared by every page. */
+* { box-sizing: border-box; }
+.grill-base, .grill-base body { margin: 0; font-family: var(--sans); font-size: 15px; line-height: 1.5; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+.grill-base h1, .grill-base h2, .grill-base h3 { font-family: var(--serif); font-weight: 500; line-height: 1.2; color: var(--ink); text-wrap: balance; }
+.grill-base h1 { font-size: 26px; margin: 4px 0 8px; }
+.grill-base h2 { font-size: 21px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+.grill-base h3 { font-size: 17px; margin: 0 0 6px; }
+.grill-base p { margin: 6px 0; }
+.grill-base a { color: var(--accent); }
+.grill-base code, .grill-base kbd { font-family: var(--mono); font-size: .9em; background: var(--hover); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
+.grill-base pre { font: 12.5px/1.5 var(--mono); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); padding: 10px; border-radius: 8px; overflow: auto; margin: 0; }
+.grill-base pre code { background: none; padding: 0; }
+.grill-base table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.grill-base th, .grill-base td { text-align: left; vertical-align: top; padding: 7px 9px; border: 1px solid var(--rule); }
+.grill-base th { background: var(--hover); font-weight: 600; }
+.grill-base blockquote { margin: 6px 0; padding: 2px 12px; border-left: 3px solid var(--rule); color: var(--ink-2); }
+.grill-base hr { border: 0; border-top: 1px solid var(--rule); margin: 16px 0; }
+.grill-base .small, .grill-base .meta, .grill-base .note { font-size: 13px; color: var(--ink-2); }
+.grill-card { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.grill-chip { font: 500 13px var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 999px; padding: 3px 11px; cursor: pointer; }
+.grill-chip:hover { background: var(--hover); }
+.grill-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.grill-btn { font: 500 14px var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+.grill-btn.primary { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
+
+/* The question card and its options: the design session, the review decision, and the dispatcher's one-question pages. */
+.card h2 { font-family: var(--serif); font-weight: 500; font-size: 30px; line-height: 1.15; margin: 0; }
+.card .body { font-size: 15px; color: var(--ink-2); max-width: 62ch; margin: 0; white-space: pre-line; }
+.opt { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: start; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); cursor: pointer; }
+.opt:hover { border-color: var(--ink-3); }
+.opt .k { font-family: var(--serif); font-size: 18px; line-height: 1.2; color: var(--ink-3); }
+.opt.rec { border-color: var(--accent); } .opt.rec .k { color: var(--accent); }
+.opt .tag { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-bottom: 2px; }
+.pick-if { margin-top: 6px; font-size: 13px; color: var(--ink-2); } .pick-if b { font-weight: 600; color: var(--ink-2); }
+.opt.chosen { background: var(--ok-soft); border-color: var(--ok); } .opt.chosen .k, .opt.chosen .tag { color: var(--ok); } .opt.chosen .check { visibility: visible; }
