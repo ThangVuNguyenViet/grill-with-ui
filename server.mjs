@@ -297,7 +297,12 @@ const REVIEW_BRIDGE = `<script>(function(){var up=function(a){parent.postMessage
 window.addEventListener("message",function(e){var d=e.data;if(d&&d.ndNode&&e.source!==window)up("graph "+(Number(d.ndGraph)+1)+" node "+d.ndNode)});
 document.addEventListener("click",function(e){var h=e.target.closest&&e.target.closest(".nd-hunk-head,.nd-hunk");if(!h)return;
 var head=h.classList.contains("nd-hunk")?h.previousElementSibling:h;if(head)up("hunk "+head.textContent.trim().slice(0,120))},true)})()</script>`;
-const injectReviewBridge = (html) => (html.includes("</body>") ? html.replace("</body>", REVIEW_BRIDGE + "</body>") : html + REVIEW_BRIDGE);
+// the review page's own background fills the frame, so a short page never ends in a strip of another colour (owner, 5 Dec 2026)
+const REVIEW_FILL = '<style data-grill-fill>html,body{min-height:100%}html{background:inherit}body{box-sizing:border-box;padding:18px 24px}</style>';
+const injectReviewBridge = (html) => {
+  const filled = html.includes("</head>") ? html.replace("</head>", REVIEW_FILL + "</head>") : REVIEW_FILL + html;
+  return filled.includes("</body>") ? filled.replace("</body>", REVIEW_BRIDGE + "</body>") : filled + REVIEW_BRIDGE;
+};
 
 function cmdServe(o) {
   const session = mustSession(o);
