@@ -258,7 +258,12 @@ function isLoopbackHost(h) {
   return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "::ffff:127.0.0.1";
 }
 function defaultOpener(url) {
-  if (process.platform === "darwin") return ["open", url];
+  // On the Mac, chrome-open (software-factory libexec, linked into ~/.local/bin) reuses the Chrome tab already on this port, so a
+  // restarted server or a second --open never gives the owner a second tab (owner, 6 Dec 2026).
+  if (process.platform === "darwin") {
+    const one = path.join(os.homedir(), ".local", "bin", "chrome-open");
+    return fs.existsSync(one) ? [one, url] : ["open", url];
+  }
   if (process.platform === "win32") return ["cmd", "/c", "start", "", url];
   if (process.platform === "linux" || process.platform === "freebsd" || process.platform === "openbsd") return ["xdg-open", url];
   return null;
