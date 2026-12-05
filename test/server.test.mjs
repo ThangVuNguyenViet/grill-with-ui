@@ -1266,7 +1266,9 @@ test("open-agent: the terminal of the agent that started the grill is recorded, 
   writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\n`); chmodSync(fake, 0o755);
   const orcaEnv = { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_ENVIRONMENT: "brother-vm", ORCA_CLI_COMMAND: fake };
   const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "X"], { encoding: "utf8", env: orcaEnv, cwd: tmp("grill-oa-") }));
-  assert.deepEqual(JSON.parse(readFileSync(join(session, "orca.json"), "utf8")), { terminal: "term_1", environment: "brother-vm" });
+  const rec = JSON.parse(readFileSync(join(session, "orca.json"), "utf8"));
+  assert.deepEqual({ terminal: rec.terminal, environment: rec.environment }, { terminal: "term_1", environment: "brother-vm" });
+  assert.ok(rec.cwd, "the folder is kept for a chat worker, which has no terminal to switch to");
   const child = spawn(process.execPath, [SERVER, "serve", "--session", session], { env: orcaEnv, stdio: ["ignore", "pipe", "inherit"] });
   t.after(() => child.kill());
   const ready = JSON.parse(await lineReader(child.stdout).nth(1));
