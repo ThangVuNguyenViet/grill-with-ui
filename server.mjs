@@ -89,20 +89,42 @@ function stamp(d = new Date()) {
 function recordAgentTerminal(session, env = process.env) {
   const terminal = env.ORCA_TERMINAL_HANDLE;
   if (!terminal) return;
-  writeJson(path.join(session, "orca.json"), { terminal, environment: env.ORCA_ENVIRONMENT || "" });
+  writeJson(path.join(session, "orca.json"), { terminal, environment: env.ORCA_ENVIRONMENT || "", cwd: process.cwd() });
 }
 function readAgentTerminal(session) {
   try { const j = JSON.parse(fs.readFileSync(path.join(session, "orca.json"), "utf8")); return j && j.terminal ? j : null; } catch { return null; }
+}
+// Where a chat worker works: the worktree Orca's worker list names for its terminal handle, else the folder the session was made in.
+function worktreesOf(a, orca, env) {
+  const out = [];
+  try {
+    const t = execFileSync(orca, ["orchestration", "worker-list", "--limit", "100", "--json", ...env], { encoding: "utf8", timeout: 15000 });
+    const runs = [null];
+    try { const all = JSON.parse(execFileSync(orca, ["orchestration", "run-list", "--json", ...env], { encoding: "utf8", timeout: 15000 }).split("\n{")[0]); for (const r of (all.result && all.result.runs) || []) runs.push(r.runId || r.id); } catch { /* no run list */ }
+    for (const run of runs) {
+      const txt = run ? execFileSync(orca, ["orchestration", "worker-list", "--run", run, "--limit", "100", "--json", ...env], { encoding: "utf8", timeout: 15000 }) : t;
+      const j = JSON.parse(txt.split("\n{")[0]);
+      const w = ((j.result && j.result.workers) || []).find((x) => x.terminal === a.terminal);
+      if (w && w.workspace) { const p = String(w.workspace).split("::")[1]; out.push(p ? `path:${p}` : w.workspace); break; }
+    }
+  } catch { /* fall back to the folder */ }
+  if (a.cwd) out.push(`path:${a.cwd}`);
+  return out;
 }
 // `orca terminal switch` picks the tab; `open -a Orca` raises the window.
 function openAgentInOrca(session) {
   const a = readAgentTerminal(session);
   if (!a) return { ok: false, error: "This session has no Orca terminal on record." };
   const orca = process.env.ORCA_CLI_COMMAND || "orca";
-  try {
-    execFileSync(orca, ["terminal", "switch", "--terminal", a.terminal, ...(a.environment ? ["--environment", a.environment] : [])],
-      { stdio: "ignore", timeout: 15000 });
-  } catch { return { ok: false, error: "Orca could not open the agent's terminal." }; }
+  const env = a.environment ? ["--environment", a.environment] : [];
+  const run = (args) => { try { execFileSync(orca, [...args, ...env], { stdio: "ignore", timeout: 15000 }); return true; } catch { return false; } };
+  // A terminal agent is switched to directly. A chat worker (structworker_...) is not a terminal (owner, 5 Dec 2026: the button did
+  // nothing), so open the worktree it works in: its chat tab is there.
+  let opened = run(["terminal", "switch", "--terminal", a.terminal]);
+  if (!opened) {
+    for (const wt of worktreesOf(a, orca, env)) { if (run(["worktree", "activate", "--worktree", wt])) { opened = true; break; } }
+  }
+  if (!opened) return { ok: false, error: "Orca could not open the agent's chat or terminal." };
   if (process.platform === "darwin") { try { execFileSync("open", ["-a", "Orca"], { stdio: "ignore", timeout: 10000 }); } catch { /* the tab is switched; raising the window is best effort */ } }
   return { ok: true };
 }
