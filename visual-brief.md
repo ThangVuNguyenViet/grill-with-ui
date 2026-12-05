@@ -77,6 +77,12 @@ type, not archify's references again. Never screenshot or view the result: the p
 is the check. Only when archify cannot express the topic, fall back to inline SVG with a
 legend and labelled edges.
 
+When the topic is a flow that moves between states (an onboarding, an order, a ticket, a
+protocol) and the design names rules it must keep, model it with the `statechart` skill first:
+TLC checks every path, and its `chart.lifecycle.json` is the archify lifecycle candidate for
+`finalize` (a state that breaks a rule is drawn as a failure, the checked rules are on a card).
+Show today's flow and the proposed one when both exist.
+
 ## Reply
 
 Do not paste the file back. For a subagent draw, reply with ONE line: what the visual now
