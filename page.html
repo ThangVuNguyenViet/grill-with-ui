@@ -59,7 +59,12 @@
   header.working #progress { display: block; }
   #progress::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--stage); animation: slide 1.4s ease-in-out infinite; }
   @keyframes slide { from { left: -30%; } to { left: 100%; } }
-  #levels-toggle, #terms-toggle, #visualize { font-size: 12px; padding: 4px 10px; }
+  #levels-toggle, #terms-toggle, #visualize, #today-btn { font-size: 12px; padding: 4px 10px; }
+  #today { grid-row: 3; grid-column: 1 / 3; display: none; grid-template-rows: auto 1fr; min-height: 0; background: var(--panel); }
+  body.today #today { display: grid; } body.today nav, body.today main, body.today #visual { display: none; }
+  #today-strip { display: flex; align-items: center; gap: 14px; padding: 8px 24px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+  #today-strip .kind { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  #today-frame { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
   #theme-toggle { display: inline-flex; align-items: center; padding: 4px 8px; }
   #theme-toggle svg { display: none; width: 15px; height: 15px; }
   #theme-toggle[data-mode="system"] .i-system, #theme-toggle[data-mode="light"] .i-light, #theme-toggle[data-mode="dark"] .i-dark { display: block; }
@@ -302,6 +307,7 @@
   <button id="open-agent" type="button" hidden>Open in Orca</button>
   <button id="terms-toggle" type="button">Terms</button>
   <div id="terms"></div>
+  <button id="today-btn" type="button" hidden title="How it works today: the screens and flows, or the workflow and data flow this changes">Today</button>
   <button id="visualize" type="button" hidden>Visualize</button>
   <span id="subagent-opt" hidden><input type="checkbox" id="use-subagent" checked><label for="use-subagent">Use subagent</label><span id="subagent-info" class="info" tabindex="0" role="img" aria-label="Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster." data-tip="Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster.">i</span></span>
   <span class="status"><span class="dot" id="agent-dot"></span><span id="agent-status">connecting…</span></span>
@@ -315,6 +321,7 @@
 <nav id="nav"><div class="empty">Connecting…</div></nav>
 <main id="main"></main>
 <section id="visual"><div id="visual-strip"></div><div id="visual-wait" hidden><span class="spin"></span>Drawing the first version…</div><iframe id="visual-frame" title="Visual" sandbox="allow-scripts"></iframe></section>
+<section id="today"><div id="today-strip"></div><iframe id="today-frame" title="Today" sandbox="allow-scripts"></iframe></section>
 <section id="review"><iframe id="review-frame" title="Review" sandbox="allow-scripts"></iframe></section>
 <aside id="aside"></aside>
 <footer>
@@ -413,7 +420,8 @@ const visual = () => (S && S.visual && typeof S.visual === "object" ? S.visual :
 const hasVisual = () => { const v = visual(); return !!v && (Number(v.version) || 0) >= 1; }; // version 0 = first draw still running, nothing to show
 const drawing = () => { const v = visual(); return v && v.drawing && typeof v.drawing === "object" ? v.drawing : null; };
 const drawStuck = () => { const d = drawing(); return !!d && Date.now() - Date.parse(d.since || 0) > DRAW_GRACE_MS; };
-const activeView = () => (local.view === "visualize" && hasVisual() ? "visualize" : "questions");
+const today = () => (S && S.today && typeof S.today === "object" ? S.today : null);
+const activeView = () => (local.view === "visualize" && hasVisual() ? "visualize" : local.view === "today" && today() ? "today" : "questions");
 // A multi question takes a set of options: rec.options and answer.options. A single one
 // takes rec.option and answer.option. keysOf reads either shape, so callers need not care.
 const isMulti = (q) => !!(q && q.multi);
@@ -585,7 +593,7 @@ async function explore(id) {
 }
 
 // ---- rendering ----
-function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", !isReview() && activeView() === "visualize"); document.body.classList.toggle("review", isReview()); renderBanner(); renderReview(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
+function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", !isReview() && activeView() === "visualize"); document.body.classList.toggle("today", !isReview() && activeView() === "today"); renderToday(); document.body.classList.toggle("review", isReview()); renderBanner(); renderReview(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
 function tick() { renderStatus(); renderSend(); }
 function withInputs(fn) {
   const act = document.activeElement; const keep = act && act.tagName === "TEXTAREA" ? { id: act.id, s: act.selectionStart, e: act.selectionEnd } : null;
@@ -653,6 +661,14 @@ function renderVisualizeButton() {
   if (isVisualizing()) { b.disabled = true; b.title = ""; b.innerHTML = `<span class="spin"></span>Visualizing…`; return; }
   const gate = sendState(false); b.disabled = gate.disabled; b.textContent = "Visualize";
   b.title = gate.disabled && gate.why ? gate.why : drawStuck() ? DRAW_STUCK_NOTE : "Draw a prototype or diagram of the design so far";
+}
+function renderToday() {
+  const t = today(); const b = $("today-btn"); const frame = $("today-frame");
+  if (!t || isReview()) { b.hidden = true; if (frame.dataset.at) { frame.removeAttribute("src"); delete frame.dataset.at; } return; }
+  b.hidden = false; b.textContent = activeView() === "today" ? "Questions" : "Today";
+  $("today-strip").innerHTML = `<span class="kind">Today · ${t.kind === "graph" ? "how the system works" : "screens and flows"}</span>${t.note ? `<span>${esc(t.note)}</span>` : ""}`;
+  const key = String(t.at || "1");
+  if (activeView() === "today" && frame.dataset.at !== key) { frame.dataset.at = key; frame.setAttribute("src", withToken(`/today?at=${encodeURIComponent(key)}`)); }
 }
 function renderVisual() {
   const v = visual(); const strip = $("visual-strip"); const frame = $("visual-frame");
@@ -876,6 +892,7 @@ $("open-agent").onclick = async () => {
 };
 $("intent").onclick = () => { if ($("intent").classList.contains("show")) { intentOpen = !intentOpen; render(); } };
 $("use-subagent").onchange = (e) => { local.subagent = e.target.checked; commit(); };
+$("today-btn").onclick = () => { local.view = activeView() === "today" ? "questions" : "today"; commit(); };
 $("visualize").onclick = () => { if (hasVisual()) { local.view = activeView() === "visualize" ? "questions" : "visualize"; commit(); } else visualize(); };
 $("terms-toggle").onclick = () => { $("levels").classList.remove("show"); $("terms").classList.toggle("show"); };
 $("levels-toggle").onclick = () => { $("terms").classList.remove("show"); $("levels").classList.toggle("show"); };

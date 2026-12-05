@@ -116,6 +116,9 @@ GRILL_PATCH
    each with lettered options, a level, ratings, one recommendation, and a one-paragraph why
    (see Interview method), plus any `terms`, `axes` if the default four do not fit the topic,
    and `"agent": { "status": "waiting" }`.
+   When the topic changes an existing app or system, also start the **Today** view in the
+   same step (see [Today](#today)): it runs in the background like a visual draw, so round 1
+   is not held up.
 3. Open a **persistent Monitor** (`persistent: true`) whose command is
    `node $SKILL/server.mjs serve --session <session> --open`, description `grill page: <topic>`.
    No Monitor tool in your harness (Codex, Gemini CLI, Cursor, Copilot, others)? Use
@@ -296,6 +299,28 @@ Send, theme, Open in Orca and polling as every other page. A click on a graph no
 comment's anchor; the thread message arrives as `[anchor] text`. The listener is plain code (the dispatcher), not an agent: it reads
 `events.jsonl`, records `agent.handled`, writes thread replies as `who: "agent"` and sets `finished.note` (the banner text) once the
 decision is taken.
+
+## Today
+
+Context before questions (owner, 5 Dec 2026): when the grill is about an existing app or
+system, the page has a **Today** button that shows how it works now, so every question is
+read against the real thing. It is separate from the visual (which shows the proposal) and
+is drawn once, at Start, by a background subagent with the same rules as a visual draw:
+
+- **A UI topic**: screenshots of the current screens the change touches (from the running
+  app, the repo's goldens or its screenshots folder) laid out as a **screen-flow map**:
+  screens as nodes, the user action on each edge, the screens this grill changes marked.
+- **A system topic**: an `archify` graph of the current workflow, data flow or
+  architecture the change touches, from repository evidence (`--repo-root`), with the parts
+  this grill changes marked.
+- Write `<session>/today.html` (self-contained: inline the screenshots as data URLs; copy
+  archify's finalized HTML) and patch `"today": {"kind": "screens|graph", "note": "<one
+  line: what it shows>"}`. Never view the result; archify's `finalize` receipt is the check.
+- A brand-new product with nothing existing has no Today; leave `today` out.
+- Redraw Today only when the user asks or the grill moves to another part of the app.
+
+The same rule holds for every other page made for the owner (review pages, one-question
+pages, explainers): open with how it works today, as a picture when one fits.
 
 ## Visualize
 
@@ -517,6 +542,7 @@ below. For the Your-call rule, see Interview method; when changing a rated quest
   "topic": "…", "intent": "why this grill exists, 1-2 sentences", "doc": "docs/x-design.md", "project": "/abs/path", "created": "ISO",
   "agent": { "status": "waiting|working", "since": "ISO", "handled": 3 },
   "note": "optional short sentence shown above the question list",
+  "today": { "kind": "screens|graph", "note": "…", "at": "ISO" },  // how it works now; the page shows <session>/today.html
   "finished": { "doc": "docs/x-design.md", "visual": "docs/x-visual.html", "at": "ISO" },  // only after Finish
   "visual": {                                                   // only after a visualize action
     "kind": "prototype|diagram", "version": 3, "at": "ISO",

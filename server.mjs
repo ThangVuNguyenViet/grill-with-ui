@@ -392,6 +392,12 @@ function cmdServe(o) {
     }
     if (req.method === "GET" && pathname === "/listener") return json(res, 200, listenerOf(session, selfListening));
     if (req.method === "GET" && pathname === "/events") return send(res, 200, fs.existsSync(events) ? fs.readFileSync(events) : "", "application/x-ndjson");
+    if (req.method === "GET" && pathname === "/today") {
+      // How the app or system works today (screens and flow map, or the workflow/dataflow graph): context, written by the agent.
+      const today = path.join(session, "today.html");
+      if (!fs.existsSync(today)) return json(res, 404, { error: "no today view" });
+      return send(res, 200, fs.readFileSync(today), "text/html; charset=utf-8", { "content-security-policy": "sandbox allow-scripts" });
+    }
     if (req.method === "GET" && pathname === "/visual") {
       const visual = path.join(session, "visual.html"); // written only by the agent; shown by the page in a sandboxed iframe
       if (!fs.existsSync(visual)) return json(res, 404, { error: "no visual" });
@@ -807,6 +813,11 @@ function validateState(s) {
   if ("review" in s) {
     need(isObj(s.review), 'review must be an object ({"title","note","at"}); the page body is <session>/review/index.html');
     texts(s.review, ["title", "note", "at"], "review");
+  }
+  if ("today" in s) {
+    need(isObj(s.today), 'today must be an object ({"kind","note","at"}); the page shows <session>/today.html');
+    check(s.today, "kind", (x) => x === "screens" || x === "graph", 'today.kind must be "screens" or "graph"');
+    texts(s.today, ["note", "at"], "today");
   }
   if ("visual" in s) {
     const v = s.visual;
