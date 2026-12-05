@@ -262,7 +262,7 @@ function defaultOpener(url) {
   // restarted server or a second --open never gives the owner a second tab (owner, 6 Dec 2026).
   if (process.platform === "darwin") {
     const one = path.join(os.homedir(), ".local", "bin", "chrome-open");
-    return fs.existsSync(one) ? [one, url] : ["open", url];
+    return fs.existsSync(one) ? [one, url] : ["open", "-g", url];
   }
   if (process.platform === "win32") return ["cmd", "/c", "start", "", url];
   if (process.platform === "linux" || process.platform === "freebsd" || process.platform === "openbsd") return ["xdg-open", url];
