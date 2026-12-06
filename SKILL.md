@@ -116,9 +116,11 @@ GRILL_PATCH
    each with lettered options, a level, ratings, one recommendation, and a one-paragraph why
    (see Interview method), plus any `terms`, `axes` if the default four do not fit the topic,
    and `"agent": { "status": "waiting" }`.
-   When the topic changes an existing app or system, also start the **Today** view in the
-   same step (see [Today](#today)): it runs in the background like a visual draw, so round 1
-   is not held up.
+   When the topic changes an existing app or system, always start the **Today** view in the
+   same step (see [Today](#today)), with the parts in question marked: it runs in the
+   background like a visual draw, so round 1 is not held up, and the page opens on it by
+   itself once it lands. Start the first visual draw then too when a picture fits (see
+   [Visualize](#visualize)): no round goes by without a picture the owner did not ask for.
 3. Open a **persistent Monitor** (`persistent: true`) whose command is
    `node $SKILL/server.mjs serve --session <session> --open`, description `grill page: <topic>`.
    No Monitor tool in your harness (Codex, Gemini CLI, Cursor, Copilot, others)? Use
@@ -341,10 +343,18 @@ write the brief, and record the result with `patch`. The rules for the file itse
 in `$SKILL/visual-brief.md`; the subagent reads them, you do not repeat them. See
 [Subagent or inline](#subagent-or-inline) for when you draw the file yourself.
 
-Draw only for the first Visualize click, Regenerate, explicit visual feedback, or the
-Finish reconcile. A requested redraw brings the visual up to date with **all** current
-questions, including changes accumulated since its last version, not just the triggering
-send. Ordinary interview turns only mark an affected visual stale.
+**The owner sees the picture without a click** (owner, 6 Dec 2026). When a picture fits the
+topic (a prototype for UI, a graph or a checked statechart for a system or a flow with rules),
+start the first draw yourself in the background as soon as round 1 is out, or as soon as the
+first answer gives it something to show. After that, redraw in the background whenever a settled
+answer changes what the picture shows; an answer that changes nothing in it only marks it stale.
+Judge the cost: one redraw per round at most, never one per send. The page flips to each new
+version by itself (unless the owner is typing), and Questions is one click back. Visualize stays
+as "redraw now" and Regenerate as before; Finish reconciles. A redraw always brings the visual up
+to date with **all** current questions, including changes accumulated since its last version.
+A question whose answer is a look (a layout, which of two variants) carries its two variants as
+pictures in the question itself (screenshots in the body, see batch-grill-me), not only in the
+visual.
 
 For subagent draws, follow these steps. **The draw runs in the background and the interview
 goes on**: the send that requested it is handled the moment the brief is out, so the user
