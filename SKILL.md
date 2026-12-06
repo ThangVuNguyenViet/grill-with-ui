@@ -348,7 +348,9 @@ in `$SKILL/visual-brief.md`; the subagent reads them, you do not repeat them. Se
 [Subagent or inline](#subagent-or-inline) for when you draw the file yourself.
 
 **The owner sees the picture without a click** (owner, 6 Dec 2026). When a picture fits the
-topic (a prototype for UI, a graph or a checked statechart for a system or a flow with rules),
+topic (a prototype for UI, a graph or a checked statechart for a system or a flow with rules;
+for anything that moves between states, model it with the `statechart` skill from round 1, Today
+as the current flow checked, and turn each rule that breaks into a question),
 start the first draw yourself in the background as soon as round 1 is out, or as soon as the
 first answer gives it something to show. After that, redraw in the background whenever a settled
 answer changes what the picture shows; an answer that changes nothing in it only marks it stale.
