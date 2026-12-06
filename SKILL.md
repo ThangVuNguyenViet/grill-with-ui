@@ -118,8 +118,8 @@ GRILL_PATCH
    and `"agent": { "status": "waiting" }`.
    When the topic changes an existing app or system, always start the **Today** view in the
    same step (see [Today](#today)), with the parts in question marked: it runs in the
-   background like a visual draw, so round 1 is not held up, and the page opens on it by
-   itself once it lands. Start the first visual draw then too when a picture fits (see
+   background like a visual draw, so round 1 is not held up, and the page shows it beside
+   the questions once it lands. Start the first visual draw then too when a picture fits (see
    [Visualize](#visualize)): no round goes by without a picture the owner did not ask for.
 3. Open a **persistent Monitor** (`persistent: true`) whose command is
    `node $SKILL/server.mjs serve --session <session> --open`, description `grill page: <topic>`.
@@ -331,7 +331,11 @@ a **prototype** when the topic is a user interface (a page, a panel, a flow the 
 through), a **diagram** otherwise (architecture, data flow, sequence, state). Decide from the
 topic and the questions so far; say which in `visual.kind`; switch when feedback asks
 ("make this a diagram"). Questions are the source of truth and the visual is derived from
-them, never the other way round. When the topic is an improvement or a feature in an
+them, never the other way round. The picture sits beside the questions and never replaces
+their text (owner, 6 Dec 2026): whatever it cannot show (numbers, constraints, trade-offs,
+research findings, what earlier rounds decided) stays in the question's body, with "Rests on"
+links to the research or the earlier question it comes from, and every option keeps its text
+and "Pick this if". When the topic is an improvement or a feature in an
 existing app, the prototype is drawn **in the context of that app**: the real page it lands
 on, with the app's own chrome and styling, so it looks like what will actually ship. You
 know where it lands from the grill; include that context in any subagent brief.
@@ -348,8 +352,8 @@ topic (a prototype for UI, a graph or a checked statechart for a system or a flo
 start the first draw yourself in the background as soon as round 1 is out, or as soon as the
 first answer gives it something to show. After that, redraw in the background whenever a settled
 answer changes what the picture shows; an answer that changes nothing in it only marks it stale.
-Judge the cost: one redraw per round at most, never one per send. The page flips to each new
-version by itself (unless the owner is typing), and Questions is one click back. Visualize stays
+Judge the cost: one redraw per round at most, never one per send. Each new version shows by itself
+in the right column beside the questions; Full width is one click away. Visualize stays
 as "redraw now" and Regenerate as before; Finish reconciles. A redraw always brings the visual up
 to date with **all** current questions, including changes accumulated since its last version.
 A question whose answer is a look (a layout, which of two variants) carries its two variants as
@@ -389,7 +393,7 @@ keeps answering and sending while the subagent draws.
    same patch finishes the send as usual (`agent.handled`, `"status": "waiting"`); print
    the terminal line with "visual drawing" in it and return to listening. The page reads
    `drawing`: on a first draw it stays on the questions with the header button reading
-   Visualizing… and flips to the visual by itself when v1 lands; on a redraw it keeps the
+   Visualizing… and shows the visual beside the questions when v1 lands; on a redraw it keeps the
    current version on screen with regenerating… in the strip. Send stays enabled
    throughout.
 3. **While a draw is in flight**, handle sends normally. An answer, reopen, or changed

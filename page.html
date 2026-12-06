@@ -42,7 +42,7 @@
   body.today #today { display: grid; } body.today nav, body.today main, body.today #visual { display: none; }
   #today-strip { display: flex; align-items: center; gap: 14px; padding: 8px 24px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
   #today-strip .kind { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
-  #today-frame { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+  #today-frame { width: 100%; height: 100%; border: 0; background: var(--panel); display: block; }
   #theme-toggle { display: inline-flex; align-items: center; padding: 4px 8px; }
   #theme-toggle svg { display: none; width: 15px; height: 15px; }
   #theme-toggle[data-mode="system"] .i-system, #theme-toggle[data-mode="light"] .i-light, #theme-toggle[data-mode="dark"] .i-dark { display: block; }
@@ -98,7 +98,35 @@
   #visual-stale { color: var(--stage); font-size: 12px; }
   #visual-strip .right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--stage); }
   #visual-strip a { color: var(--ink-3); text-decoration: none; font-size: 13px; } #visual-strip a:hover { color: var(--accent); }
-  #visual-frame { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+  #visual-frame { width: 100%; height: 100%; border: 0; background: var(--panel); display: block; }
+  /* A frame stays hidden until its page has loaded, so the owner never sees an empty white box (owner, 6 Dec 2026). */
+  #visual-frame.loading, #today-frame.loading { visibility: hidden; }
+  #visual, #today { position: relative; }
+  .frame-wait { position: absolute; inset: 40px 0 auto 0; display: flex; justify-content: center; gap: 10px; color: var(--ink-3); font-size: 14px; pointer-events: none; }
+  .frame-wait[hidden] { display: none; }
+  .strip-link { color: var(--ink-3); text-decoration: none; font-size: 13px; } .strip-link:hover { color: var(--accent); }
+
+  /* Side by side (owner, 6 Dec 2026: the questions sit beside the picture): when there is a picture (Today, or the visual), the
+     question list and card keep their columns, the picture takes the right column, and the question's discussion sits under the
+     card. The full-width view stays one click away. Visual feedback lives in the picture's own panel. */
+  body.side { grid-template-columns: 240px minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+  /* the card keeps the room: the discussion under it is short until it has messages, and scrolls after 30vh */
+  body.side aside { max-height: 30vh; } body.side aside .head { padding: 10px 22px 4px; } body.side aside .empty-thread { display: none; }
+  body.side aside .compose { padding: 8px 22px 10px; grid-template-columns: 1fr auto; align-items: end; }
+  body.side aside .compose textarea { min-height: 40px; height: 40px; }
+  body.side #visual-strip .ver { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  body.side #visual-strip .right { flex-shrink: 0; }
+  body.side nav { grid-row: 3 / 5; }
+  body.side main { grid-row: 3; padding: 28px 32px 32px; }
+  body.side aside { grid-row: 4; grid-column: 2; border-left: 0; border-top: 1px solid var(--rule); }
+  body.side footer { grid-row: 5; }
+  body.side.pic-visual #visual, body.side.pic-today #today { display: grid; grid-row: 3 / 5; grid-column: 3; border-left: 1px solid var(--rule); }
+  body.side.pic-visual #visual { grid-template-rows: auto minmax(0, 1fr) auto; }
+  body.side #visual, body.side #today { grid-template-columns: minmax(0, 1fr); }
+  #visual-fb { display: none; border-top: 1px solid var(--rule); max-height: 40vh; overflow-y: auto; background: var(--panel); }
+  body.side.pic-visual #visual-fb { display: block; }
+  #visual-fb summary { padding: 8px 22px; cursor: pointer; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+  #visual-fb .msgs { padding: 0 22px 8px; } #visual-fb .compose { padding: 8px 22px 12px; display: grid; gap: 8px; } #visual-fb .compose button { justify-self: end; }
   #visual-wait { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--ink-3); font-size: 14px; background: var(--panel); }
   #visual-wait[hidden], #visual-frame[hidden] { display: none; }
 
@@ -235,7 +263,9 @@
     #terms, #levels { left: 12px; right: 12px; width: auto; max-height: 50vh; }
 
     /* #visual-frame is height:100%, so the pane needs a resolved height */
-    #visual { height: 78vh; }
+    #visual, #today { height: 78vh; }
+    body.side { grid-template-columns: 1fr; grid-template-rows: none; }
+    body.side nav, body.side main, body.side aside, body.side.pic-visual #visual, body.side.pic-today #today { grid-column: 1 / -1; grid-row: auto; }
   }
 
   /* Five looping animations had no escape hatch. The blanket reset below stops
@@ -290,8 +320,8 @@
 </header>
 <nav id="nav"><div class="empty">Connecting…</div></nav>
 <main id="main"></main>
-<section id="visual"><div id="visual-strip"></div><div id="visual-wait" hidden><span class="spin"></span>Drawing the first version…</div><iframe id="visual-frame" title="Visual" sandbox="allow-scripts"></iframe></section>
-<section id="today"><div id="today-strip"></div><iframe id="today-frame" title="Today" sandbox="allow-scripts"></iframe></section>
+<section id="visual"><div id="visual-strip"></div><div id="visual-wait" hidden><span class="spin"></span>Drawing the first version…</div><div id="visual-load" class="frame-wait" hidden><span class="spin"></span>Loading…</div><iframe id="visual-frame" title="Visual" sandbox="allow-scripts"></iframe><details id="visual-fb"></details></section>
+<section id="today"><div id="today-strip"></div><div id="today-load" class="frame-wait" hidden><span class="spin"></span>Loading how it works today…</div><iframe id="today-frame" title="Today" sandbox="allow-scripts"></iframe></section>
 <section id="review"><iframe id="review-frame" title="Review" sandbox="allow-scripts"></iframe></section>
 <aside id="aside"></aside>
 <footer>
@@ -392,6 +422,14 @@ const drawing = () => { const v = visual(); return v && v.drawing && typeof v.dr
 const drawStuck = () => { const d = drawing(); return !!d && Date.now() - Date.parse(d.since || 0) > DRAW_GRACE_MS; };
 const today = () => (S && S.today && typeof S.today === "object" ? S.today : null);
 const activeView = () => (local.view === "visualize" && hasVisual() ? "visualize" : local.view === "today" && today() ? "today" : "questions");
+// The picture beside the questions (owner, 6 Dec 2026): the visual once a version exists, unless the owner picked Today; Today
+// while the first version is drawn; the drawing note when there is no Today. Null in review mode, a full-width view, or with no picture.
+const sidePic = () => {
+  if (isReview() || activeView() !== "questions") return null;
+  if (hasVisual() && local.pic !== "today") return "visual";
+  if (today()) return "today";
+  return visual() ? "visual" : null;
+};
 // A multi question takes a set of options: rec.options and answer.options. A single one
 // takes rec.option and answer.option. keysOf reads either shape, so callers need not care.
 const isMulti = (q) => !!(q && q.multi);
@@ -420,17 +458,17 @@ async function poll() {
 }
 // The picture without a click (owner, 6 Dec 2026): the first open shows Today when there is one, and each newly landed visual
 // version is shown once, unless the owner is typing; Questions is one click back.
+// Both now sit beside the questions, so showing one never moves the owner off the question he is on.
 function autoShow() {
   if (isReview()) return;
-  const typing = document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
   const v = visual();
   if (hasVisual() && String(v.version) !== String(local.shownVisual || "")) {
-    local.shownVisual = String(v.version);
-    if (!typing) local.view = "visualize";
+    local.shownVisual = String(v.version); local.pic = "visual";
+    if (local.view === "today") local.view = "questions";
     save(); return;
   }
   const t = today();
-  if (t && !local.shownToday) { local.shownToday = String(t.at || "1"); if (!typing && !hasVisual()) local.view = "today"; save(); }
+  if (t && !local.shownToday) { local.shownToday = String(t.at || "1"); save(); }
 }
 function onState() {
   $("open-agent").hidden = !S.canOpenAgent;
@@ -578,7 +616,7 @@ async function explore(id) {
 }
 
 // ---- rendering ----
-function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", !isReview() && activeView() === "visualize"); document.body.classList.toggle("today", !isReview() && activeView() === "today"); renderToday(); document.body.classList.toggle("review", isReview()); renderBanner(); renderReview(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
+function render() { withThreadScroll(() => withInputs(() => { document.body.classList.toggle("visualize", !isReview() && activeView() === "visualize"); document.body.classList.toggle("today", !isReview() && activeView() === "today"); const pic = sidePic(); document.body.classList.toggle("side", !!pic); document.body.classList.toggle("pic-visual", pic === "visual"); document.body.classList.toggle("pic-today", pic === "today"); renderToday(); document.body.classList.toggle("review", isReview()); renderBanner(); renderReview(); renderHeader(); renderNav(); renderMain(); renderVisual(); renderAside(); renderFooter(); })); }
 function tick() { renderStatus(); renderSend(); }
 function withInputs(fn) {
   const act = document.activeElement; const keep = act && act.tagName === "TEXTAREA" ? { id: act.id, s: act.selectionStart, e: act.selectionEnd } : null;
@@ -640,7 +678,7 @@ function renderVisualizeButton() {
   const b = $("visualize"); const v = visual(); const lk = locked();
   if (isReview()) { b.hidden = true; $("subagent-opt").hidden = true; return; }
   $("subagent-opt").hidden = lk; $("use-subagent").checked = useSubagent();
-  if (hasVisual()) { b.hidden = false; b.disabled = false; b.title = ""; b.textContent = activeView() === "visualize" ? "Questions" : `Visual · v${esc(v.version)}`; return; }
+  if (hasVisual()) { b.hidden = false; b.disabled = false; b.title = ""; b.textContent = activeView() === "visualize" ? "Questions" : `Visual · v${esc(v.version)}`; b.setAttribute("aria-pressed", String(sidePic() === "visual")); return; }
   if (lk) { b.hidden = true; return; }
   b.hidden = false;
   if (isVisualizing()) { b.disabled = true; b.title = ""; b.innerHTML = `<span class="spin"></span>Visualizing…`; return; }
@@ -650,10 +688,18 @@ function renderVisualizeButton() {
 function renderToday() {
   const t = today(); const b = $("today-btn"); const frame = $("today-frame");
   if (!t || isReview()) { b.hidden = true; if (frame.dataset.at) { frame.removeAttribute("src"); delete frame.dataset.at; } return; }
-  b.hidden = false; b.textContent = activeView() === "today" ? "Questions" : "Today";
-  $("today-strip").innerHTML = `<span class="kind">Today · ${t.kind === "graph" ? "how the system works" : "screens and flows"}</span>${t.note ? `<span>${esc(t.note)}</span>` : ""}`;
+  b.hidden = false; b.textContent = activeView() === "today" ? "Questions" : "Today"; b.setAttribute("aria-pressed", String(sidePic() === "today"));
+  const wide = activeView() === "today";
+  $("today-strip").innerHTML = `<span class="kind">Today · ${t.kind === "graph" ? "how the system works" : "screens and flows"}</span>${t.note ? `<span>${esc(t.note)}</span>` : ""}<a href="#" class="strip-link" id="today-wide" style="margin-left:auto">${wide ? "Beside the questions" : "Full width"}</a>`;
+  $("today-wide").onclick = (e) => { e.preventDefault(); local.view = wide ? "questions" : "today"; if (wide) local.pic = "today"; commit(); };
   const key = String(t.at || "1");
-  if (activeView() === "today" && frame.dataset.at !== key) { frame.dataset.at = key; frame.setAttribute("src", withToken(`/today?at=${encodeURIComponent(key)}`)); }
+  if ((wide || sidePic() === "today") && frame.dataset.at !== key) { frame.dataset.at = key; loadFrame(frame, $("today-load"), withToken(`/today?at=${encodeURIComponent(key)}`)); }
+}
+// A frame stays hidden behind a loading note until its page has loaded: never an empty white box (owner, 6 Dec 2026).
+function loadFrame(frame, note, src) {
+  frame.classList.add("loading"); note.hidden = false;
+  frame.onload = () => { frame.classList.remove("loading"); note.hidden = true; };
+  frame.setAttribute("src", src);
 }
 function renderVisual() {
   const v = visual(); const strip = $("visual-strip"); const frame = $("visual-frame");
@@ -667,14 +713,15 @@ function renderVisual() {
   }
   wait.hidden = true; frame.hidden = false;
   const src = withToken(`/visual?v=${encodeURIComponent(v.version)}`);
-  if (frame.dataset.v !== String(v.version)) { frame.dataset.v = String(v.version); frame.setAttribute("src", src); } // only a version bump reloads the iframe; a background redraw keeps the current one
+  if (frame.dataset.v !== String(v.version)) { frame.dataset.v = String(v.version); loadFrame(frame, $("visual-load"), src); } // only a version bump reloads the iframe; a background redraw keeps the current one
   const busy = isVisualizing(); const gate = sendState(false); const lk = locked();
   const regenTitle = gate.disabled ? (gate.why || "the agent is busy") : drawStuck() ? DRAW_STUCK_NOTE : "";
   strip.innerHTML = `<span class="kind">${v.kind === "diagram" ? "Diagram" : "Prototype"}</span>
     <span class="ver"><b>v${esc(v.version)}</b>${v.note ? " · " + esc(v.note) : ""}${v.at ? " · " + timeOf(v.at) : ""}</span>
     ${v.stale ? `<span id="visual-stale" role="status">Out of date · regenerate to include the latest decisions</span>` : ""}
-    <span class="right">${busy ? `<span class="spin"></span> regenerating…` : lk ? "" : `<a href="#" id="regen"${regenTitle ? ` title="${esc(regenTitle)}"` : ""}>Regenerate</a>`}</span>`;
+    <span class="right">${busy ? `<span class="spin"></span> regenerating…` : lk ? "" : `<a href="#" id="regen"${regenTitle ? ` title="${esc(regenTitle)}"` : ""}>Regenerate</a>`}<a href="#" class="strip-link" id="visual-wide">${activeView() === "visualize" ? "Beside the questions" : "Full width"}</a></span>`;
   const r = $("regen"); if (r) r.onclick = (e) => { e.preventDefault(); visualize(); };
+  $("visual-wide").onclick = (e) => { e.preventDefault(); const wide = activeView() === "visualize"; local.view = wide ? "questions" : "visualize"; local.pic = "visual"; commit(); };
 }
 function renderReview() {
   const frame = $("review-frame");
@@ -796,7 +843,8 @@ function renderMain() {
   const ro = $("reopen"); if (ro) ro.onclick = (e) => { e.preventDefault(); stageReopen(q.id); };
 }
 function renderAside() {
-  const aside = $("aside");
+  const aside = $("aside"); const fb = $("visual-fb");
+  if (sidePic() === "visual" && hasVisual()) renderFeedback(fb, true); else if (fb.innerHTML) fb.innerHTML = "";
   if (activeView() === "visualize") return renderFeedback(aside);
   const q = byId(selected);
   if (!q) { aside.innerHTML = ""; return; }
@@ -824,14 +872,15 @@ function renderAside() {
   $("stage-thread").onclick = () => { const t = $("thread-in").value.trim(); if (t) stageThread(q.id, anchored(t)); };
   $("thread-in").oninput = (e) => { (local.drafts[q.id] = local.drafts[q.id] || {}).thread = e.target.value; save(); renderFooter(); };
 }
-function renderFeedback(aside) {
+function renderFeedback(aside, inPanel = false) {
   const v = visual(); const lk = locked(); const d = local.drafts.__visual || {};
   const thread = Array.isArray(v.thread) ? v.thread : [];
   const msgs = thread.map((m) => `<div class="msg ${m.who === "agent" ? "agent" : "user"}"><div class="who">${esc(m.who)}${m.at ? " · " + timeOf(m.at) : ""}</div><div class="text">${md(m.text)}</div></div>`).join("")
     + pendingOfType("visual-feedback").map((a) => `<div class="msg user pending"><div class="who"><span class="spin"></span>you · sending</div><div class="text">${md(a.text)}</div></div>`).join("")
     + local.vfeedback.map((t, i) => `<div class="msg user staged"><div class="who">you · staged</div><div class="text">${md(t)}</div>${lk ? "" : `<a href="#" class="rm" data-rmf="${i}" title="Remove">×</a>`}</div>`).join("");
-  aside.innerHTML = `
-    <div class="head"><h3>Visual feedback</h3><div class="sub">${v.kind === "diagram" ? "Diagram" : "Prototype"} · v${esc(v.version)}<span class="count">${thread.length} message${thread.length === 1 ? "" : "s"}</span></div></div>
+  if (inPanel && (local.vfeedback.length || pendingOfType("visual-feedback").length)) aside.open = true;
+  aside.innerHTML = (inPanel ? `<summary>Feedback on the visual · ${thread.length + local.vfeedback.length}</summary>` : "") + `
+    <div class="head"${inPanel ? " hidden" : ""}><h3>Visual feedback</h3><div class="sub">${v.kind === "diagram" ? "Diagram" : "Prototype"} · v${esc(v.version)}<span class="count">${thread.length} message${thread.length === 1 ? "" : "s"}</span></div></div>
     <div class="msgs">${msgs || `<div class="empty-thread">Nothing yet. Say what is wrong or missing in the visual; the agent redraws it on the next send. If a note contradicts an answered question, that question is reopened for you.</div>`}</div>
     ${lk ? "" : `<div class="compose"><textarea id="feedback-in" placeholder="Feedback on the visual…">${esc(d.thread || "")}</textarea><button id="stage-feedback" type="button" title="Stage feedback (⌘↩)">Add feedback</button></div>`}`;
   aside.querySelectorAll("[data-rmf]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); removeFeedback(Number(a.dataset.rmf)); }));
@@ -883,8 +932,8 @@ $("open-agent").onclick = async () => {
 };
 $("intent").onclick = () => { if ($("intent").classList.contains("show")) { intentOpen = !intentOpen; render(); } };
 $("use-subagent").onchange = (e) => { local.subagent = e.target.checked; commit(); };
-$("today-btn").onclick = () => { local.view = activeView() === "today" ? "questions" : "today"; commit(); };
-$("visualize").onclick = () => { if (hasVisual()) { local.view = activeView() === "visualize" ? "questions" : "visualize"; commit(); } else visualize(); };
+$("today-btn").onclick = () => { local.view = "questions"; local.pic = "today"; commit(); };
+$("visualize").onclick = () => { if (hasVisual()) { local.view = "questions"; local.pic = "visual"; commit(); } else visualize(); };
 $("terms-toggle").onclick = () => { $("levels").classList.remove("show"); $("terms").classList.toggle("show"); };
 $("levels-toggle").onclick = () => { $("terms").classList.remove("show"); $("levels").classList.toggle("show"); };
 // ---- theme: data-theme forces light/dark; "system" follows the OS via light-dark() ----

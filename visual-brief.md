@@ -54,6 +54,12 @@ controls; the clicks, toggles, and states the design has; plausible fake data fo
   fidelity is the goal: someone who uses the app should not be able to tell from the frame
   that it is a prototype. If the app loads a web font, use its nearest system fallback and
   say so in the header comment so the prototype stays usable offline.
+- **An app that does not render as HTML** (Flutter, native iOS or Android): draw from the
+  running app, never a hand-made HTML mock of it (owner, 6 Dec 2026). Build the screen for
+  the web when the app can (`flutter build web`, the changed screen behind a flag or a route)
+  and embed that build, or take screenshots of the real screen (the repo's verify skill,
+  `fdb`, or `agent-device`) and draw the change on top of them. A mock is the fallback only
+  when neither can run, and then the visual's `note` says so in one line.
 - **A new UI** with nothing to match: a finished design, not a wireframe. Use the repo's
   DESIGN.md and tokens when it has them, else design it with the `impeccable` skill (and
   `design-os-designer` for its checks): real type scale, colour, spacing, every state the
