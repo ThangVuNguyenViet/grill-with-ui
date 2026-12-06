@@ -416,6 +416,9 @@ const locked = () => !!(S && S.finished);
 // Review mode: S.review says the page body is the review artifact (/review/), and the one question is the decision on it.
 const isReview = () => !!(S && S.review && typeof S.review === "object");
 const decisionNote = () => (S && S.finished && S.finished.note) || "";
+// The session has its own handler (on-send.json, the software-factory dispatcher): a Send is "Saved" once written and
+// "Handled" once the handler recorded it (agent.handled); there is no agent to listen, so the page never says "listening".
+const handlerMode = () => !!(S && S.handler);
 const visual = () => (S && S.visual && typeof S.visual === "object" ? S.visual : null);
 const hasVisual = () => { const v = visual(); return !!v && (Number(v.version) || 0) >= 1; }; // version 0 = first draw still running, nothing to show
 const drawing = () => { const v = visual(); return v && v.drawing && typeof v.drawing === "object" ? v.drawing : null; };
@@ -527,7 +530,7 @@ const isFinishing = () => pendingOfType("finish").length > 0;
 const allSettled = () => qs().length > 0 && !qs().some(isOpen);
 // No agent is listening: sends are still accepted, but only queue until one resumes. Not shown
 // while the agent works, since it is busy with a send then rather than waiting for the next.
-const unheard = () => !!S && !S.finished && !gone && !!listener && listener.listening === false && (S.agent || {}).status !== "working";
+const unheard = () => !!S && !S.finished && !handlerMode() && !gone && !!listener && listener.listening === false && (S.agent || {}).status !== "working";
 function stagedCount() {
   let n = local.vfeedback.length + typedNotes().length;
   for (const s of Object.values(local.staged)) n += (s.answer ? 1 : 0) + (s.defer ? 1 : 0) + (s.reopen ? 1 : 0) + (s.thread ? s.thread.length : 0);
@@ -575,6 +578,7 @@ function sendState(needStaged = true) {
   if (lp) { // sent, but the agent has not even picked it up yet: one event in flight at a time
     const ms = Date.now() - Date.parse(lp.at || 0);
     if (!(ms > WORKING_GRACE_MS)) return { disabled: true, why: "" };
+    if (handlerMode()) return { disabled: false, why: `Send #${lp.seq} is saved and not handled after ${fmtMs(ms)}.` };
     return { disabled: false, why: `Send #${lp.seq} has waited ${fmtMs(ms)} for the agent; it may not be listening.` };
   }
   return { disabled: false, why: "" };
@@ -646,8 +650,10 @@ function withThreadScroll(fn) {
 }
 function renderBanner() {
   const b = $("banner");
-  if (S && S.finished && isReview()) { b.className = "show done"; b.textContent = decisionNote() || "Answered."; }
+  if (S && S.finished && handlerMode()) { b.className = "show done"; b.textContent = "Handled: " + (decisionNote() || "answered."); }
+  else if (S && S.finished && isReview()) { b.className = "show done"; b.textContent = decisionNote() || "Answered."; }
   else if (S && S.finished) { b.className = "show done"; b.textContent = `Finished · the design doc was written to ${S.finished.doc || S.doc || "the doc path"}${S.finished.visual ? ", the visual to " + S.finished.visual : ""}${S.finished.at ? " at " + timeOf(S.finished.at) : ""}.`; }
+  else if (gone && handlerMode()) { b.className = "show"; b.textContent = "The page server stopped. Your saved answers are kept; this tab reconnects when it is back."; }
   else if (gone) { b.className = "show"; b.textContent = "Server gone. Resume the grill from the terminal; this tab reconnects by itself."; }
   else { b.className = ""; b.textContent = ""; }
 }
@@ -740,6 +746,8 @@ function renderStatus() {
   document.querySelector("header").classList.toggle("working", working);
   if (working) { dot.className = "dot working"; txt.innerHTML = `<span class="spin"></span> Agent working · ${fmtMs(Date.now() - Date.parse(a.since || 0))}`; }
   else if (unheard()) { dot.className = "dot unheard"; txt.textContent = "No agent is listening · sends will queue until it resumes"; }
+  else if (handlerMode() && lastPending()) { dot.className = "dot working"; txt.textContent = `Saved #${lastPending().seq}`; }
+  else if (handlerMode()) { dot.className = "dot"; txt.textContent = (a.handled ? `Handled #${a.handled} · ` : "") + (isReview() ? "Waiting for your decision" : "Waiting for your answer"); }
   else if (isReview()) { dot.className = "dot"; txt.textContent = "Waiting for your decision"; }
   else { dot.className = "dot"; txt.textContent = `Agent waiting for you${a.since ? " · since " + timeOf(a.since) : ""}${a.handled ? " · handled #" + a.handled : ""}`; }
 }
@@ -900,7 +908,7 @@ function renderFooter() {
   if (local.vfeedback.length) parts.push(`visual +${local.vfeedback.length} msg`);
   for (const { id } of typedNotes()) parts.push(`${id === "__visual" ? "visual" : esc(id).toUpperCase()} +1 msg typed`);
   const lp = lastPending();
-  const sent = !lp ? "" : unheard() ? `<span class="sent">Sent #${lp.seq} · queued until an agent listens</span>`
+  const sent = !lp ? "" : handlerMode() ? `<span class="sent">Saved #${lp.seq}</span>` : unheard() ? `<span class="sent">Sent #${lp.seq} · queued until an agent listens</span>`
     : `<span class="sent"><span class="spin"></span>Sent #${lp.seq} · waiting for the agent</span>`;
   const loose = typedAnswers().map((id) => esc(id).toUpperCase());
   const note = loose.length ? ` <span class="warn" id="unstaged-note">${loose.length > 1 ? "Typed answers on " + loose.join(", ") + " are" : "Typed answer on " + loose[0] + " is"} not staged and will not be sent; press Stage text to include ${loose.length > 1 ? "them" : "it"}.</span>` : "";

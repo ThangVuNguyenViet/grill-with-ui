@@ -157,6 +157,7 @@ Session state lives outside your repo, so there is nothing to gitignore:
     events.jsonl   appended only by the page, one line per Send
     server.json    url, port and pid of the running server
     listener.json  heartbeat written by a running `wait`
+    on-send.json   {"argv": [...]}: the session's own handler, run by the server on every Send (software-factory pages)
     serve.log      server output from `serve --detach`
     visual.html    the prototype or diagram, served at /visual
 ```

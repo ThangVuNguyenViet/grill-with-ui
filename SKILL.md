@@ -298,9 +298,11 @@ artifact (`index.html` and its assets) in `<session>/review/` and patch `state.j
 plus one question (`q1`: "Merge PR #n?", options Merge / Send back / Hold, each non-recommended one with `pickIf`). The page then
 frames `/review/index.html` full width in its own layout, shows `q1`'s decision card and thread beside it, and keeps the same
 Send, theme, Open in Orca and polling as every other page. A click on a graph node or a diff hunk inside the review sets the
-comment's anchor; the thread message arrives as `[anchor] text`. The listener is plain code (the dispatcher), not an agent: it reads
-`events.jsonl`, records `agent.handled`, writes thread replies as `who: "agent"` and sets `finished.note` (the banner text) once the
-decision is taken.
+comment's anchor; the thread message arrives as `[anchor] text`. The handler is plain code (the dispatcher), not an agent and not a
+listener process: the dispatcher writes `<session>/on-send.json` (`{"argv": [...]}`), the server runs that argv with the session folder
+on every saved Send (one run at a time), and the dispatcher's tick handles any Send a run missed. The handler reads `events.jsonl`,
+records `agent.handled`, writes thread replies as `who: "agent"` and sets `finished.note` once the decision is taken. With on-send.json
+the page shows "Saved #n" for a Send, "Handled #n" once recorded and "Handled: <note>" when finished; it never says "listening".
 
 ## Today
 

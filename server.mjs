@@ -13,6 +13,9 @@
 //                                                   (best effort, never fails setup); --open-command P runs P with
 //                                                   the URL as its argument instead of the OS opener.
 //                                                   For --detach startup and reuse, see SKILL.md (Wait mode).
+//                                                   A session with on-send.json ({"argv": [...]}) has its own handler
+//                                                   (the software-factory dispatcher): every saved Send runs that argv,
+//                                                   one run at a time, and the page shows Saved / Handled, not "listening".
 //   sessions [--all]                                list this project's sessions (newest first; --all adds finished ones)
 //   pending  --session DIR                          print every Send past agent.handled (replay on resume)
 //   wait     --session DIR [--after N] [--timeout S] block until a Send newer than seq N lands, print it, exit 0
@@ -211,7 +214,37 @@ function stdoutIsRead() {
   if (tty.isatty(1)) return false;
   try { const s = fs.fstatSync(1); return !(s.isFile() || s.isCharacterDevice()); } catch { return true; }
 }
+// A session's own handler (on-send.json, written by the program that owns the session, such as the software-factory
+// dispatcher): every saved Send runs its argv. No listener process and no heartbeat: the handler is the server's own
+// child, one run at a time; a Send that lands during a run starts one more run when it ends (the handler reads every
+// Send past agent.handled, so one run covers any number). A crashed run loses nothing: the Send is in events.jsonl,
+// and the owner's own backstop (the dispatcher's tick) handles it.
+function hookOf(session) {
+  try {
+    const argv = JSON.parse(fs.readFileSync(path.join(session, "on-send.json"), "utf8")).argv;
+    return Array.isArray(argv) && argv.length && argv.every((a) => typeof a === "string" && a) ? argv : null;
+  } catch { return null; }
+}
+function makeHookRunner(session) {
+  let running = false, again = false;
+  const run = () => {
+    const argv = hookOf(session);
+    if (!argv) return false;
+    if (running) { again = true; return true; }
+    running = true; again = false;
+    const done = () => { running = false; if (again) run(); };
+    let child;
+    // stdout stays the ready-plus-sends protocol: the handler's output goes to this server's stderr (serve.log when detached)
+    try { child = spawn(argv[0], argv.slice(1), { stdio: ["ignore", 2, 2], env: { ...process.env, GRILL_SESSION: session } }); }
+    catch (e) { process.stderr.write(`grill: on-send handler did not start: ${e.message}\n`); running = false; return false; }
+    child.on("error", (e) => { process.stderr.write(`grill: on-send handler did not start: ${e.message}\n`); done(); });
+    child.on("exit", done);
+    return true;
+  };
+  return run;
+}
 function listenerOf(session, selfListening) {
+  if (hookOf(session)) return { listening: true, via: "handler", at: new Date().toISOString(), session };
   if (selfListening) return { listening: true, via: "serve", at: new Date().toISOString(), session };
   const signs = [];
   try { const t = Date.parse(JSON.parse(fs.readFileSync(path.join(session, "listener.json"), "utf8")).at); if (Number.isFinite(t)) signs.push({ via: "wait", t }); } catch { /* no wait has run */ }
@@ -346,6 +379,7 @@ function cmdServe(o) {
   const stateFile = path.join(session, "state.json");
   const serverFile = path.join(session, "server.json");
   const selfListening = stdoutIsRead();
+  const runHook = makeHookRunner(session);
   const page = path.join(HERE, "page.html");
   let seq = lastSeq(events);
   let lastGoodState = null;
@@ -419,7 +453,8 @@ function cmdServe(o) {
       try { const raw = fs.readFileSync(stateFile, "utf8"); JSON.parse(raw); lastGoodState = raw; } catch { /* keep lastGoodState */ }
       if (lastGoodState === null) return json(res, 404, { error: "no state" });
       let out = lastGoodState;
-      if (readAgentTerminal(session)) { try { out = JSON.stringify({ ...JSON.parse(lastGoodState), canOpenAgent: true }); } catch { /* keep as is */ } }
+      const extra = { ...(readAgentTerminal(session) ? { canOpenAgent: true } : {}), ...(hookOf(session) ? { handler: true } : {}) };
+      if (Object.keys(extra).length) { try { out = JSON.stringify({ ...JSON.parse(lastGoodState), ...extra }); } catch { /* keep as is */ } }
       return send(res, 200, out, "application/json");
     }
     if (req.method === "GET" && pathname === "/listener") return json(res, 200, listenerOf(session, selfListening));
@@ -462,6 +497,7 @@ function cmdServe(o) {
       const line = JSON.stringify({ type: "send", seq: ++seq, at: new Date().toISOString(), session, actions: parsed.actions });
       fs.appendFileSync(events, line + "\n");
       process.stdout.write(line + "\n"); // this is what wakes the agent
+      runHook(); // a session with its own handler: it handles the Send now
       return json(res, 200, { ok: true, seq });
     }
     if (req.method === "POST" && pathname === "/open-agent") {
@@ -510,6 +546,8 @@ function cmdServe(o) {
     writeJson(serverFile, { url, port, pid: process.pid, started: new Date().toISOString(), host, ...(lanUrl ? { lanUrl } : {}) });
     print({ type: "ready", url, session, ...(lanUrl ? { lanUrl } : {}) });
     if (o.open || openCommand) openPage(url, openCommand);
+    // Sends saved while no server ran are handled at once, not at the handler's next backstop
+    try { if (lastSeq(events) > (Number(JSON.parse(fs.readFileSync(stateFile, "utf8")).agent?.handled) || 0)) runHook(); } catch { /* no state yet */ }
   });
   srv.listen(attempt, host);
   // server.json stays on exit on purpose: it remembers the port for the next serve, and

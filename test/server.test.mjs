@@ -1314,3 +1314,41 @@ test("review mode: a review that is not an object is rejected by patch", () => {
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /review must be an object/);
 });
+
+// ---- on-send: a session with its own handler (the software-factory dispatcher) ----
+test("on-send: every saved Send runs the session's handler, one run at a time; the page is not 'listening' but handled", async (t) => {
+  const { session } = newSession(tmp("grill-hook-"));
+  const ran = join(session, "ran.txt");
+  // the handler appends one line per run and records GRILL_SESSION; it is slow, so a second Send lands while it runs
+  const script = join(session, "handler.sh");
+  writeFileSync(script, `#!/bin/sh\nsleep 0.3\necho "$GRILL_SESSION $1" >> "${ran}"\n`); chmodSync(script, 0o755);
+  writeFileSync(join(session, "on-send.json"), JSON.stringify({ argv: [script, "arg"] }));
+  const ready = JSON.parse(detach(session).stdout.trim());
+  t.after(killSessionServer(session));
+  const st = await (await fetch(ready.url + "state")).json();
+  assert.equal(st.handler, true, "the page knows the session has its own handler");
+  const l = await (await fetch(ready.url + "listener")).json();
+  assert.equal(l.listening, true); assert.equal(l.via, "handler");
+  assert.equal((await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "one" }] })).status, 200);
+  assert.equal((await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "two" }] })).status, 200);
+  const lines = async (n) => { for (let i = 0; i < 50; i++) { try { const got = readFileSync(ran, "utf8").trim().split("\n"); if (got.length >= n) return got; } catch { /* not yet */ } await sleep(100); } return []; };
+  const got = await lines(2);
+  assert.equal(got.length, 2, "the Send that landed during a run starts one more run after it");
+  assert.equal(got[0], `${session} arg`);
+  await sleep(800);
+  assert.equal(readFileSync(ran, "utf8").trim().split("\n").length, 2, "never more runs than needed");
+});
+
+test("on-send: a server started with Sends past agent.handled runs the handler once at start", async (t) => {
+  const { session } = newSession(tmp("grill-hook2-"));
+  const ran = join(session, "ran.txt");
+  const script = join(session, "handler.sh");
+  writeFileSync(script, `#!/bin/sh\necho run >> "${ran}"\n`); chmodSync(script, 0o755);
+  writeFileSync(join(session, "on-send.json"), JSON.stringify({ argv: [script] }));
+  writeFileSync(join(session, "events.jsonl"), JSON.stringify({ type: "send", seq: 1, at: new Date().toISOString(), session, actions: [{ q: "q1", type: "thread", text: "saved while down" }] }) + "\n");
+  detach(session);
+  t.after(killSessionServer(session));
+  let got = "";
+  for (let i = 0; i < 50 && !got; i++) { try { got = readFileSync(ran, "utf8"); } catch { await sleep(100); } }
+  assert.equal(got.trim(), "run");
+});
