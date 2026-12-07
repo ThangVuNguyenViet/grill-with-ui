@@ -1279,6 +1279,26 @@ test("open-agent: the terminal of the agent that started the grill is recorded, 
   assert.equal(readFileSync(log, "utf8").trim(), "terminal switch --terminal term_1 --environment brother-vm");
 });
 
+test("open-agent: a headless Orca's 'navigation was skipped' is not opened; /state gives the Mac's opener the terminal, folder and host (sf#831)", async (t) => {
+  const bin = tmp("grill-orca3-");
+  const log = join(bin, "calls.log");
+  const fake = join(bin, "orca");
+  // brother-vm's Orca server has no window: a switch exits 0 but says it skipped; a worktree activate is the fallback.
+  writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\ncase "$1" in terminal) echo "Focus request for terminal term_1 was superseded or host navigation was skipped (tab x).";; worktree) exit 1;; esac\n`); chmodSync(fake, 0o755);
+  const orcaEnv = { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_ENVIRONMENT: "", ORCA_CLI_COMMAND: fake };
+  const cwd = tmp("grill-oa3-");
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "X"], { encoding: "utf8", env: orcaEnv, cwd }));
+  const child = spawn(process.execPath, [SERVER, "serve", "--session", session], { env: orcaEnv, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => child.kill());
+  const ready = JSON.parse(await lineReader(child.stdout).nth(1));
+  const st = await (await fetch(ready.url + "state")).json();
+  assert.equal(st.agent.terminal, "term_1");
+  assert.ok(st.agent.cwd && st.agent.host, "the opener needs the folder and the machine");
+  const r = await fetch(ready.url + "open-agent", { method: "POST" });
+  assert.equal(r.status, 409, "a skipped switch must not report success");
+  assert.match(readFileSync(log, "utf8"), /worktree activate/, "the fallback ran");
+});
+
 test("open-agent: without an Orca terminal the page is not told it can open one", async (t) => {
   const { session } = newSession(tmp("grill-oa2-"));
   const s = await startServe(session); t.after(s.stop);

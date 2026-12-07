@@ -120,7 +120,8 @@ function openAgentInOrca(session) {
   if (!a) return { ok: false, error: "This session has no Orca terminal on record." };
   const orca = process.env.ORCA_CLI_COMMAND || "orca";
   const env = a.environment ? ["--environment", a.environment] : [];
-  const run = (args) => { try { execFileSync(orca, [...args, ...env], { stdio: "ignore", timeout: 15000 }); return true; } catch { return false; } };
+  // A headless Orca server (brother-vm) answers a switch with "superseded" or "navigation was skipped" and exit 0: that is not opened.
+  const run = (args) => { try { const out = execFileSync(orca, [...args, ...env], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15000 }); return !/superseded|navigation was skipped/i.test(out); } catch { return false; } };
   // A terminal agent is switched to directly. A chat worker (structworker_...) is not a terminal (owner, 5 Dec 2026: the button did
   // nothing), so open the worktree it works in: its chat tab is there.
   let opened = run(["terminal", "switch", "--terminal", a.terminal]);
@@ -453,7 +454,11 @@ function cmdServe(o) {
       try { const raw = fs.readFileSync(stateFile, "utf8"); JSON.parse(raw); lastGoodState = raw; } catch { /* keep lastGoodState */ }
       if (lastGoodState === null) return json(res, 404, { error: "no state" });
       let out = lastGoodState;
-      const extra = { ...(readAgentTerminal(session) ? { canOpenAgent: true } : {}), ...(hookOf(session) ? { handler: true } : {}) };
+      const agentRec = readAgentTerminal(session);
+      // agent: what the Mac's opener needs (software-factory libexec/orca-opener, sf#831): only the Mac's Orca can move the owner's view,
+      // so a page served on brother-vm or my-pc asks the Mac, naming its own host so the opener finds the right environment.
+      const extra = { ...(agentRec ? { canOpenAgent: true, agent: { terminal: agentRec.terminal, cwd: agentRec.cwd || "", host: os.hostname(), environment: agentRec.environment || "" } } : {}),
+        ...(hookOf(session) ? { handler: true } : {}) };
       if (Object.keys(extra).length) { try { out = JSON.stringify({ ...JSON.parse(lastGoodState), ...extra }); } catch { /* keep as is */ } }
       return send(res, 200, out, "application/json");
     }

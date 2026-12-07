@@ -934,9 +934,26 @@ function renderSend() {
 }
 
 $("send").onclick = send;
+// Open in Orca (sf#831): only the Orca app on the Mac can move the owner's view, and this page runs in the Mac's browser, so it asks the
+// Mac's opener first (software-factory libexec/orca-opener on 127.0.0.1:47870), which finds the session on whichever machine serves
+// this page. The page's own server is the fallback (a Mac without the opener). The button says what is happening.
+const OPENER = "http://127.0.0.1:47870/open";
+let openBusy = false;
 $("open-agent").onclick = async () => {
-  const b = $("open-agent");
-  try { const r = await fetch(withToken("/open-agent"), { method: "POST" }); const j = await r.json().catch(() => ({})); b.title = r.ok ? "" : (j.error || "Not opened"); } catch { b.title = "Not opened"; }
+  if (openBusy) return;
+  const b = $("open-agent"), label = "Open in Orca";
+  const say = (t, why) => { b.textContent = t; b.title = why || ""; };
+  openBusy = true; b.disabled = true; say("Opening…");
+  const post = async (url, body) => {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 25000);
+    try { const r = await fetch(url, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      const j = await r.json().catch(() => ({})); return { ok: r.ok && j.ok !== false, error: j.error }; }
+    catch { return { ok: false, unreachable: true }; } finally { clearTimeout(t); }
+  };
+  let r = S.agent ? await post(OPENER, S.agent) : { ok: false, unreachable: true };
+  if (!r.ok && r.unreachable) r = await post(withToken("/open-agent"));
+  say(r.ok ? "Opened" : "Not opened", r.ok ? "" : (r.error || "Orca did not open the session"));
+  setTimeout(() => { say(label, r.ok ? "" : b.title); b.disabled = false; openBusy = false; }, r.ok ? 1500 : 4000);
 };
 $("intent").onclick = () => { if ($("intent").classList.contains("show")) { intentOpen = !intentOpen; render(); } };
 $("use-subagent").onchange = (e) => { local.subagent = e.target.checked; commit(); };
