@@ -415,6 +415,7 @@ function chipRow(o) {
 const locked = () => !!(S && S.finished);
 // Review mode: S.review says the page body is the review artifact (/review/), and the one question is the decision on it.
 const isReview = () => !!(S && S.review && typeof S.review === "object");
+const isPrReview = () => isReview() && S.review.kind !== "ask";   // a one-question ask shows its picture like a review, but has no PR to anchor comments to
 const decisionNote = () => (S && S.finished && S.finished.note) || "";
 // The session has its own handler (on-send.json, the software-factory dispatcher): a Send is "Saved" once written and
 // "Handled" once the handler recorded it (agent.handled); there is no agent to listen, so the page never says "listening".
@@ -508,7 +509,7 @@ function stageKeys(q, keys) {
   stageAnswer(q.id, { kind: sameKeys(sorted, recKeys(q)) ? "accept" : "option", options: sorted });
 }
 // In review mode a comment carries what it is about ("[graph 1 node pin] why?"); the listener splits the prefix off again.
-const anchored = (t) => (isReview() && local.anchor ? `[${local.anchor}] ${t}` : t);
+const anchored = (t) => (isPrReview() && local.anchor ? `[${local.anchor}] ${t}` : t);
 window.addEventListener("message", (e) => { const d = e.data; if (isReview() && d && typeof d.grillAnchor === "string" && e.source === $("review-frame").contentWindow) { local.anchor = d.grillAnchor.slice(0, 140); render(); } });
 function stageThread(id, text) { const s = st(id); (s.thread = s.thread || []).push(text); if (local.drafts[id]) delete local.drafts[id].thread; commit(); }
 function stageDefer(id) { const s = st(id); s.defer = true; delete s.answer; delete s.reopen; commit(); }
@@ -873,7 +874,7 @@ function renderAside() {
   aside.innerHTML = `
     <div class="head"><h3>Discussion</h3><div class="sub">${esc(q.id).toUpperCase()} · ${esc(q.title)}<span class="count">${thread.length} message${thread.length === 1 ? "" : "s"}</span></div></div>
     <div class="msgs">${explore}${msgs || (explore ? "" : `<div class="empty-thread">Nothing yet. Ask anything about this question; the agent answers here on the next send.</div>`)}</div>
-    ${lk ? "" : `${isReview() ? `<div id="anchor-line">${local.anchor ? `Comment on: ${esc(local.anchor)}<a href="#" id="anchor-clear">whole PR</a>` : "Comment on: the whole PR"}</div>` : ""}<div class="compose"><textarea id="thread-in" placeholder="${isReview() ? "Comment for the worker…" : `Dig deeper on ${esc(q.id).toUpperCase()}…`}">${esc(d.thread || "")}</textarea><button id="stage-thread" type="button" title="Stage message (⌘↩)">Add to discussion</button></div>`}`;
+    ${lk ? "" : `${isPrReview() ? `<div id="anchor-line">${local.anchor ? `Comment on: ${esc(local.anchor)}<a href="#" id="anchor-clear">whole PR</a>` : "Comment on: the whole PR"}</div>` : ""}<div class="compose"><textarea id="thread-in" placeholder="${isReview() ? "Comment for the worker…" : `Dig deeper on ${esc(q.id).toUpperCase()}…`}">${esc(d.thread || "")}</textarea><button id="stage-thread" type="button" title="Stage message (⌘↩)">Add to discussion</button></div>`}`;
   aside.querySelectorAll("[data-rm]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); removeThread(q.id, Number(a.dataset.rm)); }));
   if (lk) return;
   const ac = $("anchor-clear"); if (ac) ac.onclick = (e) => { e.preventDefault(); local.anchor = ""; render(); };
