@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-home-"));
-const env = { ...process.env, GRILL_HOME: home }; delete env.ORCA_TERMINAL_HANDLE; delete env.ORCA_ENVIRONMENT;
+const env = { ...process.env, GRILL_HOME: home, ORCA_CLI_COMMAND: "false" }; delete env.ORCA_TERMINAL_HANDLE; // an unheard Send is forwarded: never to the real Orca delete env.ORCA_ENVIRONMENT;
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1292,8 +1292,9 @@ test("open-agent: a headless Orca's 'navigation was skipped' is not opened; /sta
   t.after(() => child.kill());
   const ready = JSON.parse(await lineReader(child.stdout).nth(1));
   const st = await (await fetch(ready.url + "state")).json();
-  assert.equal(st.agent.terminal, "term_1");
-  assert.ok(st.agent.cwd && st.agent.host, "the opener needs the folder and the machine");
+  assert.equal(st.opener.terminal, "term_1");
+  assert.equal(st.agent.status, "working", "the agent's status is never overwritten by the opener's record");
+  assert.ok(st.opener.cwd && st.opener.host, "the opener needs the folder and the machine");
   const r = await fetch(ready.url + "open-agent", { method: "POST" });
   assert.equal(r.status, 409, "a skipped switch must not report success");
   assert.match(readFileSync(log, "utf8"), /worktree activate/, "the fallback ran");
@@ -1371,4 +1372,50 @@ test("on-send: a server started with Sends past agent.handled runs the handler o
   let got = "";
   for (let i = 0; i < 50 && !got; i++) { try { got = readFileSync(ran, "utf8"); } catch { await sleep(100); } }
   assert.equal(got.trim(), "run");
+});
+
+// owner, 8 Dec 2026: "I expect everything to be sendable". A Send that no handler and no agent hears goes to the session's Orca worker
+// (found by its terminal in the worker list), else to GOD; forwarded.json says where; the Send stays pending for the woken agent.
+function fakeOrca(sendFails) {
+  const bin = tmp("grill-fwd-orca-");
+  const log = join(bin, "calls.log");
+  const fake = join(bin, "orca");
+  writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\ncase "$1 $2" in\n` +
+    `"orchestration worker-list") echo '{"ok":true,"result":{"workers":[{"dispatchId":"ctx_w1","terminal":"term_1","workspace":"x::/tmp"}]}}';;\n` +
+    `"orchestration run-list") echo '{"ok":true,"result":{"runs":[]}}';;\n` +
+    `"orchestration send") case "$*" in *dispatch:*) ${sendFails ? "exit 1" : "echo ok"};; *) echo ok;; esac;;\nesac\n`);
+  chmodSync(fake, 0o755);
+  return { log, env: { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_ENVIRONMENT: "", ORCA_CLI_COMMAND: fake } };
+}
+
+test("forward: an unheard Send on a detached server goes to the session's worker; forwarded.json says so and the Send stays pending", async (t) => {
+  const o = fakeOrca(false);
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "Fonts"], { encoding: "utf8", env: o.env, cwd: tmp("grill-fwd-") }));
+  t.after(killSessionServer(session));
+  quiet(session);
+  const ready = JSON.parse(spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach"], { env: o.env, encoding: "utf8", timeout: 15000 }).stdout.trim());
+  assert.equal((await listener(ready.url)).listening, false);
+  assert.deepEqual(await (await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "why?" }] })).json(), { ok: true, seq: 1 });
+  let f = null;
+  for (let i = 0; i < 100 && !f; i++) { try { f = JSON.parse(readFileSync(join(session, "forwarded.json"), "utf8")); } catch { await sleep(100); } }
+  assert.equal(f && f.to, "worker");
+  assert.equal(f.seq, 1);
+  const log = readFileSync(o.log, "utf8");
+  assert.equal(log.match(/^orchestration send/gm).length, 1);
+  assert.match(log, /--to dispatch:ctx_w1 --type handoff/);
+  assert.match(log, /pending --session/);
+  assert.equal(run(["pending", "--session", session]).split("\n").length, 1, "the woken agent still takes the Send");
+});
+
+test("forward: a worker Orca refuses (gone) sends the Send to GOD; a listened-to session forwards nothing", async (t) => {
+  const o = fakeOrca(true);
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "Fonts"], { encoding: "utf8", env: o.env, cwd: tmp("grill-fwd2-") }));
+  writeFileSync(join(session, "events.jsonl"), JSON.stringify({ type: "send", seq: 1, at: "now", session, actions: [] }) + "\n");
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [SERVER, "forward", "--session", session], { encoding: "utf8", env: o.env })), { type: "forwarded", seq: 1, to: "GOD" });
+  assert.match(readFileSync(o.log, "utf8"), /orchestration send --to bot:GOD --type handoff/);
+  const s = await startServe(session); t.after(s.stop);          // a serve whose output is read is the listener: nothing is forwarded
+  const before = readFileSync(o.log, "utf8");
+  await post(s.ready.url, { actions: [{ q: "q1", type: "thread", text: "again" }] });
+  await sleep(500);
+  assert.equal(readFileSync(o.log, "utf8"), before);
 });

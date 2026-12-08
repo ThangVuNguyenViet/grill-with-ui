@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = await import(process.env.PLAYWRIGHT_PKG || "@playwright/test");
 const server = join(dirname(fileURLToPath(import.meta.url)), "..", "server.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "grill-auto-visual-"));
-const env = { ...process.env, GRILL_HOME: join(scratch, "home") };
+const env = { ...process.env, GRILL_HOME: join(scratch, "home"), ORCA_CLI_COMMAND: "false" }; // an unheard Send is forwarded: never to the real Orca
 delete env.ORCA_TERMINAL_HANDLE;
 const evidence = process.env.GRILL_EVIDENCE_DIR;
 if (evidence) mkdirSync(evidence, { recursive: true });

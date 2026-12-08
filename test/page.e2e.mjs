@@ -12,7 +12,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_PKG || "@playwright/tes
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-e2e-home-"));
-const env = { ...process.env, GRILL_HOME: home };
+const env = { ...process.env, GRILL_HOME: home, ORCA_CLI_COMMAND: "false" }; // an unheard Send is forwarded: never to the real Orca
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "E2E topic", "--doc", "docs/e2e-design.md"], { encoding: "utf8", env, cwd: mkdtempSync(join(tmpdir(), "grill-e2e-proj-")) }));
@@ -49,7 +49,7 @@ const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_C
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 // This script counts sends by seq and clicks Visualize itself, so the first-visual request the page
 // makes on open is marked as already made for this grill (test/auto-visual.e2e.mjs covers it).
-await page.addInitScript((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ autoVisual: true })); }, "grill:" + (base.project || "") + ":" + (base.created || ""));
+await page.addInitScript((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ autoVisual: true, unfolded: { 1: true } })); }, "grill:" + (base.project || "") + ":" + (base.created || ""));
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push(String(e)));
@@ -79,7 +79,7 @@ try {
   // An old session (no axes, no levels, no ratings) renders as it always did.
   check("old session: no level pill, no rating chips, no sidebar level words, no Levels button", await page.locator(".imp").count() === 0
     && await page.locator(".chips").count() === 0 && await page.locator(".sword").count() === 0 && await page.locator("#levels-toggle").count() === 1 && await page.locator("#levels-toggle").isHidden());
-  check("old session: the sidebar keeps the question order", JSON.stringify(await page.locator("nav .item .id").allTextContents()) === '["Q1","Q2","Q3","Q4"]');
+  check("old session: the sidebar keeps the question order, newest round first (716578e)", JSON.stringify(await page.locator("nav .item .id").allTextContents()) === '["Q3","Q4","Q2","Q1"]');
   check("old session: the recommended option still says Recommended", (await page.locator(".opt.rec .tag").textContent()) === "Recommended" && (await page.locator(".why b").textContent()) === "Why B.");
   await capture("levels-legacy.png");
   await page.locator('.item[data-q="q1"]').click();
@@ -191,7 +191,7 @@ try {
   check("staged option still highlighted after reload", await page.locator(".opt.staged").count() === 1);
   check("staged thread message still shown after reload", await page.locator(".msg.staged").count() === 1);
   check("draft text survives reload", (await page.locator("#free").inputValue()) === "draft text that should survive reload");
-  check("send stays disabled while a send is pending (nothing handled yet)", await page.locator("#send").isDisabled() && (await page.locator("#send").textContent()) === "Send 2 to Agent");
+  check("send stays enabled while a send is pending (owner, 8 Dec: everything sendable)", !(await page.locator("#send").isDisabled()) && (await page.locator("#send").textContent()) === "Send 2 to Agent");
   let s0 = fixture(); s0.agent = { status: "waiting", since: new Date().toISOString(), handled: 1 };
   s0.questions[2].explore = { at: now, rows: [{ option: "A", pros: ["Fast"], cons: ["Rigid"] }, { option: "B", pros: ["Balanced", "Safe"], cons: ["Slower"] }, { option: "C", pros: ["Rich"], cons: ["Complex", "Costly"] }] };
   writeState(s0);
@@ -301,17 +301,17 @@ try {
   check("pending answer shown on the sent option with a spinner", await page.locator(".opt.pending[data-opt='B'] .check .spin").count() === 1);
   check("pending thread message shown as sending", await page.locator("aside .msg.pending").count() === 1 && (await page.locator("aside .msg.pending .who").textContent()).includes("sending"));
   check("footer sent note carries a spinner", await page.locator("#staged-list .sent .spin").count() === 1);
-  check("send disabled while pending even with new staging", (await (async () => { await page.locator(".opt[data-opt='A']").click(); return page.locator("#send").isDisabled(); })()));
+  check("send enabled while pending with new staging", !(await (async () => { await page.locator(".opt[data-opt='A']").click(); return page.locator("#send").isDisabled(); })()));
 
-  // agent working: disabled; after 5 min: enabled with a note
+  // agent working: enabled; after 5 min: enabled with a note
   s = fixture(); s.agent = { status: "working", since: new Date().toISOString(), handled: 0 }; writeState(s);
   await page.waitForFunction(() => document.getElementById("agent-status").textContent.includes("Agent working"));
   await page.locator(".item", { hasText: "Q3" }).click();
-  check("send disabled while working", await page.locator("#send").isDisabled());
+  check("send enabled while working", !(await page.locator("#send").isDisabled()));
   check("working indicator: header progress bar and status spinner", await page.locator("header.working #progress").isVisible() && await page.locator("#agent-status .spin").count() === 1);
   s = fixture(); s.agent = { status: "working", since: new Date(Date.now() - 6 * 60 * 1000).toISOString(), handled: 0 }; writeState(s);
-  await page.waitForFunction(() => !document.getElementById("send").disabled);
-  check("send re-enabled after 5 minutes of working with a note", (await page.locator("#send-why").textContent()).includes("may not be listening"));
+  await page.waitForFunction(() => document.getElementById("send-why").textContent.includes("goes to it next"));   // Send was never disabled
+  check("send enabled after 5 minutes of working with a note", !(await page.locator("#send").isDisabled()));
 
   // handled catches up: sent note clears, selection jumps to the new round's open question
   s = fixture(); s.agent = { status: "waiting", since: new Date().toISOString(), handled: 2 };

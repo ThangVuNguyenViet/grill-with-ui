@@ -18,6 +18,8 @@
 //                                                   one run at a time, and the page shows Saved / Handled, not "listening".
 //   sessions [--all]                                list this project's sessions (newest first; --all adds finished ones)
 //   pending  --session DIR                          print every Send past agent.handled (replay on resume)
+//   forward  --session DIR [--seq N]                send Send N to the session's Orca worker, else to GOD (serve runs it
+//                                                   when no handler or agent listens); forwarded.json says where
 //   wait     --session DIR [--after N] [--timeout S] block until a Send newer than seq N lands, print it, exit 0
 //                                                   (exit 3 on timeout) — for agents without a Monitor tool
 //   url      --session DIR [--timeout S] [--all]    print the running server's url (from server.json);
@@ -97,9 +99,8 @@ function recordAgentTerminal(session, env = process.env) {
 function readAgentTerminal(session) {
   try { const j = JSON.parse(fs.readFileSync(path.join(session, "orca.json"), "utf8")); return j && j.terminal ? j : null; } catch { return null; }
 }
-// Where a chat worker works: the worktree Orca's worker list names for its terminal handle, else the folder the session was made in.
-function worktreesOf(a, orca, env) {
-  const out = [];
+// The Orca worker whose terminal handle made the session (a chat worker's is structworker_...), from the worker lists, or null.
+function workerOf(a, orca, env) {
   try {
     const t = execFileSync(orca, ["orchestration", "worker-list", "--limit", "100", "--json", ...env], { encoding: "utf8", timeout: 15000 });
     const runs = [null];
@@ -108,11 +109,34 @@ function worktreesOf(a, orca, env) {
       const txt = run ? execFileSync(orca, ["orchestration", "worker-list", "--run", run, "--limit", "100", "--json", ...env], { encoding: "utf8", timeout: 15000 }) : t;
       const j = JSON.parse(txt.split("\n{")[0]);
       const w = ((j.result && j.result.workers) || []).find((x) => x.terminal === a.terminal);
-      if (w && w.workspace) { const p = String(w.workspace).split("::")[1]; out.push(p ? `path:${p}` : w.workspace); break; }
+      if (w) return w;
     }
-  } catch { /* fall back to the folder */ }
+  } catch { /* no worker list */ }
+  return null;
+}
+// Where a chat worker works: the worktree its worker record names, else the folder the session was made in.
+function worktreesOf(a, orca, env) {
+  const w = workerOf(a, orca, env), out = [];
+  if (w && w.workspace) { const p = String(w.workspace).split("::")[1]; out.push(p ? `path:${p}` : w.workspace); }
   if (a.cwd) out.push(`path:${a.cwd}`);
   return out;
+}
+// No handler and no agent listening: a Send would only queue until the worker resumes (owner, 8 Dec 2026: every Send reaches
+// someone). It goes to the session's worker as an Orca handoff, which wakes it, else to GOD (GRILL_FALLBACK_TO), and forwarded.json
+// says where it went. The Send stays unhandled in events.jsonl: the woken agent takes it with `pending`, as on any resume.
+function cmdForward(o) {
+  const session = mustSession(o), seq = Number(o.seq) || lastSeq(path.join(session, "events.jsonl"));
+  const a = readAgentTerminal(session), st = readState(session) || {};
+  const orca = process.env.ORCA_CLI_COMMAND || "orca";
+  const env = a && a.environment ? ["--environment", a.environment] : [];
+  const from = process.env.ORCA_TERMINAL_HANDLE ? [] : ["--from", "bot:GOD"];      // a server no agent started speaks as GOD, as the dispatcher does
+  const body = `The owner sent on the grill page "${st.topic || session}" while no agent was listening. Take it with:\n\nnode ${path.join(HERE, "server.mjs")} pending --session ${session}\n\nthen answer on the page as usual.\n`;
+  const send = (to, extra) => { try { execFileSync(orca, ["orchestration", "send", "--to", to, "--type", "handoff", "--subject", `Owner Send ${seq} on: ${st.topic || "a grill page"}`.slice(0, 140), "--body", body, ...extra], { stdio: "ignore", timeout: 20000 }); return true; } catch { return false; } };
+  const w = a ? workerOf(a, orca, env) : null;
+  const to = w && send(`dispatch:${w.dispatchId}`, env) ? "worker" : send(process.env.GRILL_FALLBACK_TO || "bot:GOD", from) ? "GOD" : null;
+  if (!to) die(`Send ${seq} reached neither the worker nor GOD`);
+  writeJson(path.join(session, "forwarded.json"), { seq, to, at: new Date().toISOString() });
+  print({ type: "forwarded", seq, to, ...(to === "worker" ? { dispatch: w.dispatchId } : {}) });
 }
 // `orca terminal switch` picks the tab; `open -a Orca` raises the window.
 function openAgentInOrca(session) {
@@ -455,9 +479,10 @@ function cmdServe(o) {
       if (lastGoodState === null) return json(res, 404, { error: "no state" });
       let out = lastGoodState;
       const agentRec = readAgentTerminal(session);
-      // agent: what the Mac's opener needs (software-factory libexec/orca-opener, sf#831): only the Mac's Orca can move the owner's view,
+      // opener: what the Mac's opener needs (software-factory libexec/orca-opener, sf#831), never `agent`, the agent's status (86d9543 overwrote
+      // it, so a page started in Orca lost handled and since); only the Mac's Orca can move the owner's view,
       // so a page served on brother-vm or my-pc asks the Mac, naming its own host so the opener finds the right environment.
-      const extra = { ...(agentRec ? { canOpenAgent: true, agent: { terminal: agentRec.terminal, cwd: agentRec.cwd || "", host: os.hostname(), environment: agentRec.environment || "" } } : {}),
+      const extra = { ...(agentRec ? { canOpenAgent: true, opener: { terminal: agentRec.terminal, cwd: agentRec.cwd || "", host: os.hostname(), environment: agentRec.environment || "" } } : {}),
         ...(hookOf(session) ? { handler: true } : {}) };
       if (Object.keys(extra).length) { try { out = JSON.stringify({ ...JSON.parse(lastGoodState), ...extra }); } catch { /* keep as is */ } }
       return send(res, 200, out, "application/json");
@@ -502,7 +527,9 @@ function cmdServe(o) {
       const line = JSON.stringify({ type: "send", seq: ++seq, at: new Date().toISOString(), session, actions: parsed.actions });
       fs.appendFileSync(events, line + "\n");
       process.stdout.write(line + "\n"); // this is what wakes the agent
-      runHook(); // a session with its own handler: it handles the Send now
+      if (!runHook() && !listenerOf(session, selfListening).listening) {     // its own process: the worker lists take seconds
+        try { spawn(process.execPath, [SELF, "forward", "--session", session, "--seq", String(seq)], { stdio: ["ignore", 2, 2], detached: true }).unref(); } catch { /* the Send is saved */ }
+      }
       return json(res, 200, { ok: true, seq });
     }
     if (req.method === "POST" && pathname === "/open-agent") {
@@ -950,7 +977,7 @@ function cmdPatch(o) {
 }
 
 const o = parseArgs(process.argv.slice(2));
-const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, patch: cmdPatch };
+const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, patch: cmdPatch, forward: cmdForward };
 // own keys only: `toString` and friends are inherited, not subcommands
 // serve --detach is async; an unexpected failure still owes the caller one line, not a stack trace.
 Promise.resolve((Object.hasOwn(cmds, o._[0] ?? "") ? cmds[o._[0]]

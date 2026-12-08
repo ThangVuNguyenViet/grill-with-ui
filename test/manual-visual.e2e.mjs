@@ -12,7 +12,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_PKG || "@playwright/tes
 const evidence = process.env.GRILL_EVIDENCE_DIR;
 if (evidence) mkdirSync(evidence, { recursive: true });
 const server = join(dirname(fileURLToPath(import.meta.url)), "..", "server.mjs");
-const env = { ...process.env, GRILL_HOME: mkdtempSync(join(tmpdir(), "grill-manual-visual-")) };
+const env = { ...process.env, GRILL_HOME: mkdtempSync(join(tmpdir(), "grill-manual-visual-")), ORCA_CLI_COMMAND: "false" };
 const { session } = JSON.parse(execFileSync(process.execPath, [server, "new", "--topic", "Manual visuals"], { env, encoding: "utf8" }));
 const stateFile = join(session, "state.json");
 const state = JSON.parse(readFileSync(stateFile, "utf8"));
@@ -59,7 +59,7 @@ try {
   save();
   await page.waitForFunction(() => document.querySelector(".item.selected .id")?.textContent === "Q2");
   assert.equal(await page.locator(".mark.pending, .pending-line, #staged-list .sent").count(), 0, "the completed send clears without a visual redraw");
-  assert.equal(await page.locator(".item .mark.answered svg").count(), 1);
+  assert.equal(await page.locator(".round.folded", { hasText: "Round 1 · answered" }).count(), 1, "the answered round folds (716578e)");
   await page.locator(".opt.rec").click();
   assert.equal(await page.locator("#send").isEnabled(), true, "the new round can be answered immediately");
   assert.equal(await page.frameLocator("#visual-frame").locator("#content").getAttribute("data-retained"), "yes", "a new round must not reload the visual");

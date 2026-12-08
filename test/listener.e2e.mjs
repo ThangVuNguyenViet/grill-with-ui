@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const { chromium } = await import(process.env.PLAYWRIGHT_PKG || "@playwright/test");
 const server = join(dirname(fileURLToPath(import.meta.url)), "..", "server.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "grill-listener-"));
-const env = { ...process.env, GRILL_HOME: join(scratch, "home") };
+const env = { ...process.env, GRILL_HOME: join(scratch, "home"), ORCA_CLI_COMMAND: "false" }; // an unheard Send is forwarded: never to the real Orca
 const evidence = process.env.GRILL_EVIDENCE_DIR;
 if (evidence) mkdirSync(evidence, { recursive: true });
 const cli = (args, input) => execFileSync(process.execPath, [server, ...args], { env, cwd: scratch, encoding: "utf8", input });
@@ -41,7 +41,7 @@ try {
   await page.goto(ready.url);
   await page.locator(".item").first().waitFor();
   await unheard();
-  assert.match(await status(), /sends will queue until it resumes/);
+  assert.match(await status(), /a Send wakes it in Orca/);
   assert.equal(await page.locator("#agent-dot.unheard").count(), 1, "the dot changes too");
   if (evidence) await page.screenshot({ path: join(evidence, "listener-none.png") });
 
@@ -49,7 +49,7 @@ try {
   await page.locator('.opt[data-opt="B"]').click();
   await page.locator("#send").click();
   await page.waitForFunction(() => document.getElementById("staged-list").textContent.includes("Sent #1"));
-  assert.match(await page.locator("#staged-list").textContent(), /Sent #1 · queued until an agent listens/);
+  assert.match(await page.locator("#staged-list").textContent(), /Sent #1 · waking the agent in Orca/);
   if (evidence) await page.screenshot({ path: join(evidence, "listener-queued.png") });
 
   // Resume from the agent's last handled send: the saved browser action is replayed by wait.
