@@ -45,7 +45,7 @@ try {
     port = new URL(ready.url).port;
     await page.goto(ready.url);
     await page.locator("#use-subagent").waitFor();
-    assert.equal(await page.locator("#use-subagent").isChecked(), true, "each grill defaults to subagents, including on a reused origin");
+    assert.equal(await page.locator("#use-subagent").isChecked(), false, "each grill defaults to no subagent (fewer tokens), including on a reused origin");
     await page.locator("#use-subagent").setChecked(subagent);
     await page.reload();
     await page.locator("#use-subagent").waitFor();
@@ -77,7 +77,10 @@ try {
       await page.waitForFunction((v) => document.querySelector("#visual-frame")?.getAttribute("src") === `/visual?v=${v}` && !document.querySelector("#staged-list .sent"), version);
       assert.equal(await page.frameLocator("#visual-frame").locator("h1").textContent(), `Visual version ${version}`);
     };
-    await draw(await send("#visualize", [{ type: "visualize", subagent }]));
+    // The page asked for the first visual on open, without a click, under the default (no subagent).
+    await page.waitForFunction(() => document.querySelector("#visualize")?.textContent.includes("Visualizing"));
+    assert.deepEqual(sends().map((e) => e.actions), [[{ type: "visualize", subagent: false }]], "one first-visual request, made by the page, inline by default");
+    await draw(sends().at(-1).seq);
     await draw(await send("#regen", [{ type: "visualize", subagent }]));
     // Read the flag at Send time, not when individual feedback messages are staged.
     await page.locator("#use-subagent").setChecked(!subagent);

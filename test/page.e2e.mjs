@@ -47,6 +47,9 @@ const url = ready.url;
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// This script counts sends by seq and clicks Visualize itself, so the first-visual request the page
+// makes on open is marked as already made for this grill (test/auto-visual.e2e.mjs covers it).
+await page.addInitScript((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ autoVisual: true })); }, "grill:" + (base.project || "") + ":" + (base.created || ""));
 const errors = [];
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("pageerror", (e) => errors.push(String(e)));
@@ -216,8 +219,8 @@ try {
   check("send label counts 3", (await page.locator("#send").textContent()) === "Send 3 to Agent");
 
   check("header has a Visualize button before any visual exists", await page.locator("header #visualize").count() === 1 && (await page.locator("#visualize").textContent()) === "Visualize" && await page.locator("body.visualize").count() === 0);
-  check("header has a Use subagent checkbox beside Visualize, checked by default", await page.locator("header #use-subagent").isVisible() && await page.locator("#use-subagent").isChecked() && (await page.locator("label[for=use-subagent]").textContent()).trim() === "Use subagent");
-  check("the info bubble explains the trade-off", (await page.locator("#subagent-info").getAttribute("data-tip")) === "Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster." && (await page.locator("#subagent-info").getAttribute("aria-label")) === "Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster.");
+  check("header has a Use subagent checkbox beside Visualize, unchecked by default", await page.locator("header #use-subagent").isVisible() && !(await page.locator("#use-subagent").isChecked()) && (await page.locator("label[for=use-subagent]").textContent()).trim() === "Use subagent");
+  check("the info bubble explains the trade-off", (await page.locator("#subagent-info").getAttribute("data-tip")) === "A subagent is a second agent that draws the visual in the background, so the drawing stays out of the main agent's context. Each drawing is one more model run, so it costs more tokens. Off: the main agent draws it." && (await page.locator("#subagent-info").getAttribute("aria-label")) === "A subagent is a second agent that draws the visual in the background, so the drawing stays out of the main agent's context. Each drawing is one more model run, so it costs more tokens. Off: the main agent draws it.");
   await page.locator("#subagent-info").focus();
   await capture("subagent-default-tooltip.png");
   await page.locator("#subagent-info").blur();
@@ -334,7 +337,7 @@ try {
   // visualize: immediate event; the agent acknowledges at once and draws in the background, so grilling continues
   await page.locator("#visualize").click();
   const visEv = JSON.parse(await srv.nth(4));
-  check("visualize sends immediately as its own event", visEv.seq === 3 && JSON.stringify(visEv.actions) === JSON.stringify([{ type: "visualize", subagent: true }]), JSON.stringify(visEv.actions));
+  check("visualize sends immediately as its own event", visEv.seq === 3 && JSON.stringify(visEv.actions) === JSON.stringify([{ type: "visualize", subagent: false }]), JSON.stringify(visEv.actions));
   await page.waitForFunction(() => document.getElementById("visualize").textContent.includes("Visualizing…"));
   check("visualize in flight: disabled with a spinner, still on the questions view", await page.locator("#visualize").isDisabled() && await page.locator("#visualize .spin").count() === 1 && await page.locator("body.visualize").count() === 0);
   // the agent acknowledges the send at once: handled = 3, a version-0 visual carrying `drawing`, no file yet

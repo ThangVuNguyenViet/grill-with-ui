@@ -357,7 +357,9 @@ start the first draw yourself in the background as soon as round 1 is out, or as
 first answer gives it something to show. After that, redraw in the background whenever a settled
 answer changes what the picture shows; an answer that changes nothing in it only marks it stale.
 Judge the cost: one redraw per round at most, never one per send. Each new version shows by itself
-in the right column beside the questions; Full width is one click away. Visualize stays
+in the right column beside the questions; Full width is one click away. The page also asks
+for the first visual by itself: a grill with questions and no `visual` sends one `visualize`
+action as soon as you can take a send, once per grill; handle it like a click. Visualize stays
 as "redraw now" and Regenerate as before; Finish reconciles. A redraw always brings the visual up
 to date with **all** current questions, including changes accumulated since its last version.
 A question whose answer is a look (a layout, which of two variants) carries its two variants as
@@ -426,7 +428,8 @@ keeps answering and sending while the subagent draws.
 
 ### Subagent or inline
 
-The page has a **Use subagent** checkbox beside Visualize, checked by default. Every draw
+The page has a **Use subagent** checkbox beside Visualize, unchecked by default (owner, 8 Dec
+2026: a subagent is one more model run per drawing, so it costs more tokens). Every draw
 request carries its value as `subagent`: the `visualize` and `visual-feedback` actions, and
 the `finish` action when a visual exists. A missing `subagent` means `true` (an older page).
 

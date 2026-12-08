@@ -111,14 +111,15 @@ redraws it; a note that contradicts an answered question reopens that question r
 silently changing your answer. Ordinary answers and question discussions do not regenerate
 the visual or delay the next round. When decisions change what it shows, it is marked
 **Out of date**; click **Regenerate** to include the latest decisions. Each requested redraw
-has a version number and a one-line change note. **Use subagent** is checked by default:
-the agent briefs a subagent so hundreds of lines of markup stay out of the interview's
-context. The draw runs in the background, so Send keeps working and the interview goes
-on while it is drawn; the header says
-Visualizing… (or the strip says regenerating…) until the new version lands. Once the
-grilling is done, untick **Use subagent** beside Visualize: the agent then draws inline in
-its own turn, which is faster, at the cost of the markup landing in its context and Send
-waiting until the draw is done. The choice is remembered per grill across reloads and
+has a version number and a one-line change note. The first visual needs no click: once a
+grill has questions and no visual, the page asks for one by itself (once per grill) and shows
+it beside the questions when it lands; Visualize stays for redrawing. **Use subagent** is
+unchecked by default, so the agent draws inline in its own turn and no extra model run is
+paid per drawing; Send waits until the draw is done. Tick **Use subagent** beside Visualize
+to have the agent brief a subagent instead, so hundreds of lines of markup stay out of the
+interview's context, at the cost of one more model run per drawing. That draw runs in the
+background, so Send keeps working and the interview goes on while it is drawn; the header says
+Visualizing… (or the strip says regenerating…) until the new version lands. The choice is remembered per grill across reloads and
 is read when the request is sent, including for staged feedback. It applies to Visualize,
 Regenerate, feedback, and Finish reconciliation when a visual exists.
 The checkbox hides when the grill is finished. Finish reconciles and copies the final
@@ -237,6 +238,7 @@ node --test test/server.test.mjs
 PLAYWRIGHT_PKG=/path/to/node_modules/@playwright/test/index.mjs node test/page.e2e.mjs
 PLAYWRIGHT_PKG=/path/to/node_modules/@playwright/test/index.mjs node test/manual-visual.e2e.mjs
 PLAYWRIGHT_PKG=/path/to/node_modules/@playwright/test/index.mjs node test/subagent-toggle.e2e.mjs
+PLAYWRIGHT_PKG=/path/to/node_modules/@playwright/test/index.mjs node test/auto-visual.e2e.mjs
 PLAYWRIGHT_PKG=/path/to/node_modules/@playwright/test/index.mjs node test/listener.e2e.mjs
 ```
 

@@ -309,7 +309,7 @@
   <div id="terms"></div>
   <button id="today-btn" type="button" hidden title="How it works today: the screens and flows, or the workflow and data flow this changes">Today</button>
   <button id="visualize" type="button" hidden>Visualize</button>
-  <span id="subagent-opt" hidden><input type="checkbox" id="use-subagent" checked><label for="use-subagent">Use subagent</label><span id="subagent-info" class="info" tabindex="0" role="img" aria-label="Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster." data-tip="Using subagents frees up your main context for grilling. You can switch this off once you are done grilling to make the visualization build faster.">i</span></span>
+  <span id="subagent-opt" hidden><input type="checkbox" id="use-subagent"><label for="use-subagent">Use subagent</label><span id="subagent-info" class="info" tabindex="0" role="img" aria-label="A subagent is a second agent that draws the visual in the background, so the drawing stays out of the main agent&#39;s context. Each drawing is one more model run, so it costs more tokens. Off: the main agent draws it." data-tip="A subagent is a second agent that draws the visual in the background, so the drawing stays out of the main agent&#39;s context. Each drawing is one more model run, so it costs more tokens. Off: the main agent draws it.">i</span></span>
   <span class="status"><span class="dot" id="agent-dot"></span><span id="agent-status">connecting…</span></span>
   <button id="theme-toggle" type="button" data-mode="system">
     <svg class="i-system" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.7a6.3 6.3 0 0 1 0 12.6z" fill="currentColor"/></svg>
@@ -378,7 +378,7 @@ let lastOk = Date.now(), gone = false, confirmFinish = false, intentOpen = false
 // listener counts as listening, so the page never warns on a guess.
 let listener = null;
 let local = fresh();
-function fresh() { return { staged: {}, pending: [], drafts: {}, view: "questions", vfeedback: [], subagent: true }; }
+function fresh() { return { staged: {}, pending: [], drafts: {}, view: "questions", vfeedback: [], subagent: false }; }
 function load() { local = fresh(); try { const v = localStorage.getItem(storeKey); if (v) local = Object.assign(fresh(), JSON.parse(v)); } catch {} }
 function save() { try { localStorage.setItem(storeKey, JSON.stringify(local)); } catch {} }
 
@@ -454,7 +454,7 @@ async function poll() {
     if (gone) { gone = false; render(); }
     const was = unheard();
     listener = await fetch(withToken("/listener"), { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-    if (text !== raw) { raw = text; S = JSON.parse(text); onState(); } else if (unheard() !== was) render(); else tick();
+    if (text !== raw) { raw = text; S = JSON.parse(text); onState(); } else if (unheard() !== was) { render(); autoVisualize(); } else tick();
   } catch {
     if (!gone && Date.now() - lastOk > GONE_AFTER_MS) { gone = true; render(); } else tick();
   }
@@ -474,6 +474,19 @@ function autoShow() {
   const t = today();
   if (t && !local.shownToday) { local.shownToday = String(t.at || "1"); save(); }
 }
+// The first visual without a tap (owner, 8 Dec 2026): a grill that has questions and no visual yet
+// asks for one as soon as a listening agent can take a send, once per grill; it lands beside the questions
+// and autoShow shows it. An agent that already started a draw (visual set) is left alone, and a
+// failed first draw is not retried here: Visualize stays for that.
+async function autoVisualize() {
+  if (isReview() || locked() || local.autoVisual || visual() || !qs().length) return;
+  if (isVisualizing() || unheard() || sendState(false).disabled) return;
+  local.autoVisual = true; save();
+  const actions = [{ type: "visualize", subagent: useSubagent() }];
+  const j = await post(actions);
+  if (j) { local.pending.push({ seq: j.seq, at: new Date().toISOString(), actions }); commit(); }
+  else { local.autoVisual = false; save(); }
+}
 function onState() {
   $("open-agent").hidden = !S.canOpenAgent;
   const key = "grill:" + (S.project || "") + ":" + (S.created || "");
@@ -487,6 +500,7 @@ function onState() {
   }
   if (!selected || !byId(selected)) selected = (firstOpen() || {}).id || null;
   render();
+  autoVisualize();
 }
 
 // ---- staging ----
@@ -523,10 +537,10 @@ const lastPending = () => local.pending[local.pending.length - 1] || null;
 const isExploring = (id) => pendingActions(id).some((a) => a.type === "explore");
 const pendingOfType = (t) => local.pending.flatMap((p) => p.actions.filter((a) => a.type === t));
 const isVisualizing = () => pendingOfType("visualize").length > 0 || (!!drawing() && !drawStuck());
-// Every draw request says whether the agent should hand the drawing to a subagent (the default,
-// which keeps the markup out of the interview's context) or draw it inline, which is faster once
-// the grilling is done.
-const useSubagent = () => local.subagent !== false;
+// Every draw request says whether the agent should hand the drawing to a subagent (keeps the markup
+// out of the interview's context, at the cost of an extra model run per drawing) or draw it inline.
+// Inline is the default (owner, 8 Dec 2026: a subagent costs more tokens); the checkbox turns it on.
+const useSubagent = () => local.subagent === true;
 const isFinishing = () => pendingOfType("finish").length > 0;
 const allSettled = () => qs().length > 0 && !qs().some(isOpen);
 // No agent is listening: sends are still accepted, but only queue until one resumes. Not shown
