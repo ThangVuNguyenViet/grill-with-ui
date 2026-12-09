@@ -628,6 +628,13 @@ function cmdServe(o) {
   // just resumes polling after a restart) and fall back to ephemeral if it is taken.
   const explicit = o.port !== undefined && o.port !== true;
   let attempt = explicit ? Number(o.port) : rememberedPort(serverFile);
+  // 8765 is the Mac page server's (software-factory ADR 0046): a session server that took it while that server restarted left the
+  // owner's localhost:8765 on one session (9 Dec 2026). Serve the session through the page server, or on any other port.
+  const PAGES_PORT = Number(process.env.FACTORY_PAGES_PORT || 8765);
+  if (attempt === PAGES_PORT) {
+    if (explicit) { console.error(`grill-with-ui: port ${PAGES_PORT} is the page server's; open the session at http://localhost:${PAGES_PORT}/ instead, or pass another --port`); process.exit(2); }
+    attempt = 0;
+  }
   srv.on("error", (e) => {
     if (!srv.listening && !explicit && attempt !== 0 && e.code === "EADDRINUSE") { attempt = 0; srv.listen(0, host); return; }
     die(`server error: ${e.message}`, 1);
