@@ -138,6 +138,11 @@ GRILL_PATCH
    socket opens and no LAN URL prints). The LAN URL carries a per-serve `?t=` token that
    every non-loopback request must present, so share that URL only with the answering
    machine. With `--lan`, drop `--open`: the browser that matters is on the other machine.
+   **On a software-factory task in Orca** (ADR 0046, owner 8 Dec 2026): the owner's address is the one Mac page server,
+   `http://localhost:8765/w/<owner>/<repo>/<n>/` (launchd `com.software-factory.pages`), never the session's own
+   `127.0.0.1:<port>`, which is only the backend that page server relays to and changes on every restart. Drop `--open`
+   (the dispatcher opens the 8765 page in his Chrome), pass that address to `bin/dispatch grill-ready --url`, and never
+   ask him to approve anything in chat: his answers arrive as Sends on the page.
 4. Run `node $SKILL/server.mjs url --session <session>`; it prints the URL
    (with `--lan` add `--all` so it prints the LAN URL on the second line).
 5. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
@@ -296,7 +301,7 @@ decisions in order:
 
 ## Review mode (a merge decision)
 
-A session can carry a built review page instead of a question round (software-factory merge gate, sf#610). Put the review
+A session can carry a built review page instead of a question round (software-factory merge gate, sf#610). The owner reaches it through the Mac page server at `localhost:8765/w/<owner>/<repo>/<n>/`, never the session's own port. Put the review
 artifact (`index.html` and its assets) in `<session>/review/` and patch `state.json` with `{"review":{"title":"PR #n","version":1}}`
 plus one question (`q1`: "Merge PR #n?", options Merge / Send back / Hold, each non-recommended one with `pickIf`). The page then
 frames `/review/index.html` full width in its own layout, shows `q1`'s decision card and thread beside it, and keeps the same
