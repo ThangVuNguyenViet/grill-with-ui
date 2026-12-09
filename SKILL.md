@@ -138,11 +138,13 @@ GRILL_PATCH
    socket opens and no LAN URL prints). The LAN URL carries a per-serve `?t=` token that
    every non-loopback request must present, so share that URL only with the answering
    machine. With `--lan`, drop `--open`: the browser that matters is on the other machine.
-   **On a software-factory task in Orca** (ADR 0046, owner 8 Dec 2026): the owner's address is the one Mac page server,
-   `http://localhost:8765/w/<owner>/<repo>/<n>/` (launchd `com.software-factory.pages`), never the session's own
-   `127.0.0.1:<port>`, which is only the backend that page server relays to and changes on every restart. Drop `--open`
-   (the dispatcher opens the 8765 page in his Chrome), pass that address to `bin/dispatch grill-ready --url`, and never
-   ask him to approve anything in chat: his answers arrive as Sends on the page.
+   **On a software-factory task in Orca** (ADR 0046; owner, 9 Dec 2026): skip this step and step 4; start no `serve`, no
+   Monitor and no `wait`. The one Mac page server (launchd `com.software-factory.pages`) serves the session from its folder, on
+   any machine, at `http://localhost:8765/w/<owner>/<repo>/<n>/grill/` (`.../prototype/` for the prototype gate). Pass that
+   address to `bin/dispatch grill-ready --url`; the dispatcher opens it in his Chrome. Each Send he makes arrives in your Orca
+   chat as a message with his answers written in it: act on it, then `patch` with `agent.handled` set to the Send's number,
+   and end your turn. A page that is not for a dispatcher task is registered with `bin/dispatch page` and served at
+   `http://localhost:8765/page/<key>/`. Never ask him to approve anything in chat: his answers arrive as Sends on the page.
 4. Run `node $SKILL/server.mjs url --session <session>`; it prints the URL
    (with `--lan` add `--all` so it prints the LAN URL on the second line).
 5. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
@@ -301,13 +303,13 @@ decisions in order:
 
 ## Review mode (a merge decision)
 
-A session can carry a built review page instead of a question round (software-factory merge gate, sf#610). The owner reaches it through the Mac page server at `localhost:8765/w/<owner>/<repo>/<n>/`, never the session's own port. Put the review
+A session can carry a built review page instead of a question round (software-factory merge gate, sf#610). The owner reaches it through the Mac page server at `localhost:8765/w/<owner>/<repo>/<n>/merge/`, which serves it from the session folder (no server of its own). Put the review
 artifact (`index.html` and its assets) in `<session>/review/` and patch `state.json` with `{"review":{"title":"PR #n","version":1}}`
 plus one question (`q1`: "Merge PR #n?", options Merge / Send back / Hold, each non-recommended one with `pickIf`). The page then
 frames `/review/index.html` full width in its own layout, shows `q1`'s decision card and thread beside it, and keeps the same
 Send, theme, Open in Orca and polling as every other page. A click on a graph node or a diff hunk inside the review sets the
 comment's anchor; the thread message arrives as `[anchor] text`. The handler is plain code (the dispatcher), not an agent and not a
-listener process: the dispatcher writes `<session>/on-send.json` (`{"argv": [...]}`), the server runs that argv with the session folder
+listener process: the dispatcher writes `<session>/on-send.json` (`{"argv": [...]}`), the page server runs that argv with the session folder
 on every saved Send (one run at a time), and the dispatcher's tick handles any Send a run missed. The handler reads `events.jsonl`,
 records `agent.handled`, writes thread replies as `who: "agent"` and sets `finished.note` once the decision is taken. With on-send.json
 the page shows "Saved #n" for a Send, "Handled #n" once recorded and "Handled: <note>" when finished; it never says "listening".
