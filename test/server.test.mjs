@@ -1483,3 +1483,33 @@ test("forward: a worker Orca refuses (gone) sends the Send to GOD; a listened-to
   await sleep(500);
   assert.equal(readFileSync(o.log, "utf8"), before);
 });
+
+test("send: a retried Send with the same id is saved once and answers with its first seq (9 Dec 2026: one Send became seven)", async (t) => {
+  const { session } = newSession(tmp("grill-dup-"));
+  const s = await startServe(session); t.after(s.stop);
+  const body = { id: "send-abc", actions: [{ q: "q8", type: "answer", kind: "accept", option: "A" }] };
+  assert.deepEqual(await (await post(s.ready.url, body)).json(), { ok: true, seq: 1 });
+  assert.deepEqual(await (await post(s.ready.url, body)).json(), { ok: true, seq: 1, duplicate: true });
+  assert.deepEqual(await (await post(s.ready.url, { ...body, id: "send-def" })).json(), { ok: true, seq: 2 });
+  assert.deepEqual(await (await post(s.ready.url, { actions: body.actions })).json(), { ok: true, seq: 3 }, "a Send with no id is always saved");
+  const sends = readFileSync(join(session, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(sends.map((e) => [e.seq, e.id]), [[1, "send-abc"], [2, "send-def"], [3, undefined]]);
+});
+
+test("serve: another agent's serve does not take the session from the agent on record; --claim does", async (t) => {
+  const owner = { ...env, ORCA_TERMINAL_HANDLE: "term_design", ORCA_AGENT_SESSION_ID: "sess_design" };
+  const other = { ...env, ORCA_TERMINAL_HANDLE: "term_other", ORCA_AGENT_SESSION_ID: "sess_other" };
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "X"], { encoding: "utf8", env: owner, cwd: tmp("grill-claim-") }));
+  const serveAs = async (e, extra = []) => {
+    const child = spawn(process.execPath, [SERVER, "serve", "--session", session, ...extra], { env: e, stdio: ["ignore", "pipe", "inherit"] });
+    await lineReader(child.stdout).nth(1);
+    await new Promise((res) => { child.on("exit", res); child.kill(); });
+  };
+  const rec = () => JSON.parse(readFileSync(join(session, "orca.json"), "utf8")).agentSession;
+  await serveAs(other);
+  assert.equal(rec(), "sess_design", "a serve by another agent leaves the design agent on record");
+  await serveAs({ ...owner, ORCA_AGENT_SESSION_ID: "sess_design_2" });
+  assert.equal(rec(), "sess_design_2", "the same terminal refreshes its record");
+  await serveAs(other, ["--claim"]);
+  assert.equal(rec(), "sess_other", "--claim takes it");
+});

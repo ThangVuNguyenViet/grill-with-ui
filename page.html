@@ -603,10 +603,14 @@ function sendState(needStaged = true) {
   }
   return { disabled: false, why: "" };
 }
+// A Send keeps one id until the server confirms it: a retry after a lost answer (the server saved it, the reply never came) carries
+// the same id, and the server answers with the Send it already saved instead of saving it again (9 Dec 2026: one Send became seven).
 async function post(actions) {
   let r, j = {};
-  try { r = await fetch(withToken("/send"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ actions }) }); j = await r.json().catch(() => ({})); } catch { r = null; }
+  if (!local.sendId) { local.sendId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); save(); }
+  try { r = await fetch(withToken("/send"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ actions, id: local.sendId }) }); j = await r.json().catch(() => ({})); } catch { r = null; }
   if (!j.ok) $("send-why").textContent = "Send failed: " + (j.error || (r && r.status) || "no server");
+  if (j.ok) { delete local.sendId; save(); }
   return j.ok ? j : null;
 }
 async function send() {

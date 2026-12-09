@@ -162,7 +162,8 @@ GRILL_PATCH
    printed is a Send the user made while no agent was listening. Apply them all in one turn,
    in order, following "Handling a send", with one patch at the end whose `agent.handled`
    is the last seq.
-4. Continue with Start steps 3–5, but start `serve` **without** `--open`. `serve` retries the
+4. Continue with Start steps 3–5, but start `serve` **without** `--open` and **with** `--claim`, so the
+   page's Sends reach you (a serve without `--claim` never takes the session from the agent on record). `serve` retries the
    port it used last time, so a tab the user still has open simply resumes; if they closed it,
    the URL from step 5 brings it back.
 

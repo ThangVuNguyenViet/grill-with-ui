@@ -2,7 +2,8 @@
 // grill-with-ui server. Plain Node, no dependencies, no build step.
 //
 //   new      --topic T [--intent I] [--doc P]         create a session folder under GRILL_HOME, print {session,key,project,id,doc,intent}
-//   serve    --session DIR [--port N] [--host ADDR | --lan] [--open | --open-command P] [--detach]
+//   serve    --session DIR [--port N] [--host ADDR | --lan] [--open | --open-command P] [--detach] [--claim]
+//                                                   --claim: this agent takes the session from the one on record (orca.json)
 //                                                   serve the page; append each Send to events.jsonl AND print the same
 //                                                   line to stdout (this process is the agent's Monitor command).
 //                                                   Without --port it retries the port it used last time, then falls
@@ -94,9 +95,14 @@ function stamp(d = new Date()) {
 // The agent that starts a grill runs in an Orca terminal; remember it so the page's "Open in Orca"
 // button can switch to that terminal (Orca has no deep link to one). Kept in its own file so
 // `patch` never overwrites it. A serve started by the same agent refreshes it.
-function recordAgentTerminal(session, env = process.env) {
+// A serve never takes the session from another agent on record (9 Dec 2026: a worker fixing grill-with-ui ran serve on the #1179
+// session, became its agent and received seven of the owner's old Sends meant for the design worker); a resumed agent in a new
+// terminal passes --claim.
+function recordAgentTerminal(session, env = process.env, { claim = true } = {}) {
   const terminal = env.ORCA_TERMINAL_HANDLE;
   if (!terminal) return;
+  const was = readAgentTerminal(session);
+  if (!claim && was && was.terminal !== terminal) return;
   // agentSession: the chat's own Orca session id, an address `orchestration send` delivers to (and wakes) directly, with no worker-list
   // lookup; that lookup reads only the newest 100 workers, so an older grill worker was never found and its Sends went to GOD (9 Dec 2026).
   writeJson(path.join(session, "orca.json"), { terminal, ...(env.ORCA_AGENT_SESSION_ID ? { agentSession: env.ORCA_AGENT_SESSION_ID } : {}), environment: env.ORCA_ENVIRONMENT || "", cwd: process.cwd() });
@@ -474,7 +480,7 @@ function cmdServe(o) {
     const a = Buffer.from(got), b = Buffer.from(lanToken);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
-  recordAgentTerminal(session);
+  recordAgentTerminal(session, process.env, { claim: !!o.claim });
   const events = path.join(session, "events.jsonl");
   const stateFile = path.join(session, "state.json");
   const serverFile = path.join(session, "server.json");
@@ -599,7 +605,11 @@ function cmdServe(o) {
       let parsed;
       try { parsed = JSON.parse(await readBody(req)); } catch (e) { return e === TOO_LARGE ? tooLarge(req, res) : json(res, 400, { error: "body must be JSON" }); }
       if (!parsed || !Array.isArray(parsed.actions) || parsed.actions.length === 0) return json(res, 400, { error: "actions must be a non-empty array" });
-      const line = JSON.stringify({ type: "send", seq: ++seq, at: new Date().toISOString(), session, actions: parsed.actions });
+      // The page sends each Send with one id until it hears back; a retry of a Send already saved gets that Send's seq, not a new one.
+      const sendId = typeof parsed.id === "string" && parsed.id ? parsed.id.slice(0, 100) : "";
+      const already = sendId && readEvents(events).find(({ ev }) => ev.type === "send" && ev.id === sendId);
+      if (already) return json(res, 200, { ok: true, seq: Number(already.ev.seq) || 0, duplicate: true });
+      const line = JSON.stringify({ type: "send", seq: ++seq, at: new Date().toISOString(), session, ...(sendId ? { id: sendId } : {}), actions: parsed.actions });
       fs.appendFileSync(events, line + "\n");
       process.stdout.write(line + "\n"); // this is what wakes the agent
       // The waiter takes the Send to the agent (a dead one is restarted and takes every Send past what was taken); with no agent on
