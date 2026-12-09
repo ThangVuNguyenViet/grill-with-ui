@@ -1,5 +1,5 @@
-// The page tells the user when no agent is listening (sends then only queue) and clears it when
-// one returns. Real `serve --detach` (whose output nobody reads) plus a real `wait`.
+// The page tells the user when no agent is listening (a page no agent made: its Sends go to GOD) and says
+// "Agent listening" only while a listener runs (owner, 9 Dec 2026). Real `serve --detach` (whose output nobody reads) plus a real `wait`.
 // PLAYWRIGHT_PKG=/path/to/@playwright/test/index.mjs node test/listener.e2e.mjs
 // Optional GRILL_EVIDENCE_DIR saves screenshots.
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ try {
   await page.goto(ready.url);
   await page.locator(".item").first().waitFor();
   await unheard();
-  assert.match(await status(), /a Send wakes it in Orca/);
+  assert.match(await status(), /a Send goes to GOD/);
   assert.equal(await page.locator("#agent-dot.unheard").count(), 1, "the dot changes too");
   if (evidence) await page.screenshot({ path: join(evidence, "listener-none.png") });
 
@@ -49,7 +49,7 @@ try {
   await page.locator('.opt[data-opt="B"]').click();
   await page.locator("#send").click();
   await page.waitForFunction(() => document.getElementById("staged-list").textContent.includes("Sent #1"));
-  assert.match(await page.locator("#staged-list").textContent(), /Sent #1 · waking the agent in Orca/);
+  assert.match(await page.locator("#staged-list").textContent(), /Sent #1 · handed to GOD/);
   if (evidence) await page.screenshot({ path: join(evidence, "listener-queued.png") });
 
   // Resume from the agent's last handled send: the saved browser action is replayed by wait.
@@ -65,7 +65,7 @@ try {
   await unheard();
   waiter = spawn(process.execPath, [server, "wait", "--session", session, "--after", "1", "--timeout", "30"], { env, stdio: ["ignore", "pipe", "inherit"] });
   await heard();
-  assert.match(await status(), /Agent waiting for you/);
+  assert.match(await status(), /Agent listening/, "'listening' only while a listener runs");
   assert.match(await page.locator("#staged-list").textContent(), /Sent #1 · waiting for the agent/);
   if (evidence) await page.screenshot({ path: join(evidence, "listener-back.png") });
   const heartbeat = () => JSON.parse(readFileSync(join(session, "listener.json"), "utf8"));
@@ -82,10 +82,11 @@ try {
   await page.waitForTimeout(2500);
   assert.doesNotMatch(await status(), /No agent is listening/, "a working agent is not flagged");
 
-  // Back to waiting, then the listener goes away: the indicator returns.
+  // Back to waiting, then the listener goes away: the indicator returns, and the page no longer says listening.
   patch({ agent: { status: "waiting", handled: 1 } });
   goQuiet();
   await unheard();
+  assert.doesNotMatch(await status(), /Agent listening/);
 
   // An unavailable listener endpoint is unknown, not evidence that the agent is absent.
   await page.route("**/listener", (route) => route.fulfill({ status: 503, body: "unavailable" }));

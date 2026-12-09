@@ -544,8 +544,11 @@ const isVisualizing = () => pendingOfType("visualize").length > 0 || (!!drawing(
 const useSubagent = () => local.subagent === true;
 const isFinishing = () => pendingOfType("finish").length > 0;
 const allSettled = () => qs().length > 0 && !qs().some(isOpen);
-// No agent is listening: the server sends each Send to the agent's Orca chat, which wakes it, else to GOD (owner, 8 Dec 2026). Not shown
+// No agent is listening: no waiter, wait or Monitor runs (the server keeps a waiter running for every page with an agent on record, so
+// this is a page no agent made, or a waiter that cannot start); each Send then goes to GOD (owner, 8 and 9 Dec 2026). Not shown
 // while the agent works, since it is busy with a send then rather than waiting for the next.
+// "Agent listening" only while the server reports a live listener (a waiter, a wait or a Monitor), never on a guess.
+const listening = () => !!listener && listener.listening === true && !handlerMode();
 const unheard = () => !!S && !S.finished && !handlerMode() && !gone && !!listener && listener.listening === false && (S.agent || {}).status !== "working";
 function stagedCount() {
   let n = local.vfeedback.length + typedNotes().length;
@@ -754,7 +757,7 @@ function renderReview() {
 }
 function renderStatus() {
   const dot = $("agent-dot"), txt = $("agent-status");
-  txt.parentElement.title = unheard() ? "Each Send is saved and sent to the agent's chat in Orca (or to GOD when the agent is gone), which wakes it." : "";
+  txt.parentElement.title = unheard() ? "Each Send is saved and handed to GOD, who passes it on." : listening() ? "Each Send reaches the agent's chat in Orca at once and wakes it." : "";
   if (gone) { dot.className = "dot gone"; txt.textContent = "server gone"; return; }
   if (!S) return;
   const a = S.agent || {};
@@ -762,11 +765,11 @@ function renderStatus() {
   const working = a.status === "working";
   document.querySelector("header").classList.toggle("working", working);
   if (working) { dot.className = "dot working"; txt.innerHTML = `<span class="spin"></span> Agent working · ${fmtMs(Date.now() - Date.parse(a.since || 0))}`; }
-  else if (unheard()) { dot.className = "dot unheard"; txt.textContent = "No agent is listening · a Send wakes it in Orca"; }
+  else if (unheard()) { dot.className = "dot unheard"; txt.textContent = "No agent is listening · a Send goes to GOD"; }
   else if (handlerMode() && lastPending()) { dot.className = "dot working"; txt.textContent = `Saved #${lastPending().seq}`; }
   else if (handlerMode()) { dot.className = "dot"; txt.textContent = (a.handled ? `Handled #${a.handled} · ` : "") + (isReview() ? "Waiting for your decision" : "Waiting for your answer"); }
   else if (isReview()) { dot.className = "dot"; txt.textContent = "Waiting for your decision"; }
-  else { dot.className = "dot"; txt.textContent = `Agent waiting for you${a.since ? " · since " + timeOf(a.since) : ""}${a.handled ? " · handled #" + a.handled : ""}`; }
+  else { dot.className = "dot"; txt.textContent = `${listening() ? "Agent listening" : "Agent waiting for you"}${a.since ? " · since " + timeOf(a.since) : ""}${a.handled ? " · handled #" + a.handled : ""}`; }
 }
 function renderNav() {
   const nav = $("nav"); nav.innerHTML = "";
@@ -925,7 +928,7 @@ function renderFooter() {
   if (local.vfeedback.length) parts.push(`visual +${local.vfeedback.length} msg`);
   for (const { id } of typedNotes()) parts.push(`${id === "__visual" ? "visual" : esc(id).toUpperCase()} +1 msg typed`);
   const lp = lastPending();
-  const sent = !lp ? "" : handlerMode() ? `<span class="sent">Saved #${lp.seq}</span>` : unheard() ? `<span class="sent">Sent #${lp.seq} · waking the agent in Orca</span>`
+  const sent = !lp ? "" : handlerMode() ? `<span class="sent">Saved #${lp.seq}</span>` : unheard() ? `<span class="sent">Sent #${lp.seq} · handed to GOD</span>`
     : `<span class="sent"><span class="spin"></span>Sent #${lp.seq} · waiting for the agent</span>`;
   const loose = typedAnswers().map((id) => esc(id).toUpperCase());
   const note = loose.length ? ` <span class="warn" id="unstaged-note">${loose.length > 1 ? "Typed answers on " + loose.join(", ") + " are" : "Typed answer on " + loose[0] + " is"} not staged and will not be sent; press Stage text to include ${loose.length > 1 ? "them" : "it"}.</span>` : "";

@@ -18,8 +18,11 @@
 //                                                   one run at a time, and the page shows Saved / Handled, not "listening".
 //   sessions [--all]                                list this project's sessions (newest first; --all adds finished ones)
 //   pending  --session DIR                          print every Send past agent.handled (replay on resume)
-//   forward  --session DIR [--seq N]                send Send N to the session's Orca worker, else to GOD (serve runs it
-//                                                   when no handler or agent listens); forwarded.json says where
+//   forward  --session DIR [--seq N]                send Send N to the agent's Orca chat (orca.json), else to GOD;
+//                                                   forwarded.json says where
+//   waiter   --session DIR                          the session's listener that outlives the agent's turn: serve keeps one
+//                                                   running (detached) for a page with an agent on record; each Send no
+//                                                   `wait` printed it forwards, which wakes the agent's chat
 //   wait     --session DIR [--after N] [--timeout S] block until a Send newer than seq N lands, print it, exit 0
 //                                                   (exit 3 on timeout) — for agents without a Monitor tool
 //   url      --session DIR [--timeout S] [--all]    print the running server's url (from server.json);
@@ -94,8 +97,13 @@ function stamp(d = new Date()) {
 function recordAgentTerminal(session, env = process.env) {
   const terminal = env.ORCA_TERMINAL_HANDLE;
   if (!terminal) return;
-  writeJson(path.join(session, "orca.json"), { terminal, environment: env.ORCA_ENVIRONMENT || "", cwd: process.cwd() });
+  // agentSession: the chat's own Orca session id, an address `orchestration send` delivers to (and wakes) directly, with no worker-list
+  // lookup; that lookup reads only the newest 100 workers, so an older grill worker was never found and its Sends went to GOD (9 Dec 2026).
+  writeJson(path.join(session, "orca.json"), { terminal, ...(env.ORCA_AGENT_SESSION_ID ? { agentSession: env.ORCA_AGENT_SESSION_ID } : {}), environment: env.ORCA_ENVIRONMENT || "", cwd: process.cwd() });
 }
+// Where `orchestration send` reaches the session's agent: its chat session, else its terminal handle (Orca takes a chat worker's
+// structworker_ handle as --to too).
+const agentAddress = (a) => (a && a.agentSession ? `orca_session_id:${a.agentSession}` : a && a.terminal) || null;
 function readAgentTerminal(session) {
   try { const j = JSON.parse(fs.readFileSync(path.join(session, "orca.json"), "utf8")); return j && j.terminal ? j : null; } catch { return null; }
 }
@@ -121,22 +129,27 @@ function worktreesOf(a, orca, env) {
   if (a.cwd) out.push(`path:${a.cwd}`);
   return out;
 }
-// No handler and no agent listening: a Send would only queue until the worker resumes (owner, 8 Dec 2026: every Send reaches
-// someone). It goes to the session's worker as an Orca handoff, which wakes it, else to GOD (GRILL_FALLBACK_TO), and forwarded.json
-// says where it went. The Send stays unhandled in events.jsonl: the woken agent takes it with `pending`, as on any resume.
+// No running `wait` took a Send (owner, 8 Dec 2026: every Send reaches someone). The waiter (or, with no agent on record, serve) sends
+// it to the session's agent as an Orca handoff, which wakes its chat, else to GOD (GRILL_FALLBACK_TO), and forwarded.json says where it
+// went. The Send stays unhandled in events.jsonl: the woken agent takes it with `pending`, as on any resume.
 function cmdForward(o) {
-  const session = mustSession(o), seq = Number(o.seq) || lastSeq(path.join(session, "events.jsonl"));
+  const r = forwardSend(mustSession(o), Number(o.seq) || 0);
+  if (!r) die("the Send reached neither the agent nor GOD");
+  print(r);
+}
+function forwardSend(session, seqIn) {
+  const seq = seqIn || lastSeq(path.join(session, "events.jsonl"));
   const a = readAgentTerminal(session), st = readState(session) || {};
   const orca = process.env.ORCA_CLI_COMMAND || "orca";
   const env = a && a.environment ? ["--environment", a.environment] : [];
   const from = process.env.ORCA_TERMINAL_HANDLE ? [] : ["--from", "bot:GOD"];      // a server no agent started speaks as GOD, as the dispatcher does
-  const body = `The owner sent on the grill page "${st.topic || session}" while no agent was listening. Take it with:\n\nnode ${path.join(HERE, "server.mjs")} pending --session ${session}\n\nthen answer on the page as usual.\n`;
+  const body = `The owner pressed Send on the grill page "${st.topic || session}" and no running wait took it. Take it with:\n\nnode ${path.join(HERE, "server.mjs")} pending --session ${session}\n\nthen answer on the page as usual.\n`;
   const send = (to, extra) => { try { execFileSync(orca, ["orchestration", "send", "--to", to, "--type", "handoff", "--subject", `Owner Send ${seq} on: ${st.topic || "a grill page"}`.slice(0, 140), "--body", body, ...extra], { stdio: "ignore", timeout: 20000 }); return true; } catch { return false; } };
-  const w = a ? workerOf(a, orca, env) : null;
-  const to = w && send(`dispatch:${w.dispatchId}`, env) ? "worker" : send(process.env.GRILL_FALLBACK_TO || "bot:GOD", from) ? "GOD" : null;
-  if (!to) die(`Send ${seq} reached neither the worker nor GOD`);
-  writeJson(path.join(session, "forwarded.json"), { seq, to, at: new Date().toISOString() });
-  print({ type: "forwarded", seq, to, ...(to === "worker" ? { dispatch: w.dispatchId } : {}) });
+  const addr = agentAddress(a);
+  const to = addr && send(addr, [...env, ...from]) ? "worker" : send(process.env.GRILL_FALLBACK_TO || "bot:GOD", from) ? "GOD" : null;
+  if (!to) return null;
+  writeJson(path.join(session, "forwarded.json"), { seq, to, at: new Date().toISOString(), ...(to === "worker" ? { address: addr } : {}) });
+  return { type: "forwarded", seq, to, ...(to === "worker" ? { address: addr } : {}) };
 }
 // `orca terminal switch` picks the tab; `open -a Orca` raises the window.
 function openAgentInOrca(session) {
@@ -225,13 +238,19 @@ function cmdPending(o) {
 }
 
 // ---- listener: is an agent listening for sends? ----
-// The page warns when no agent is listening, because sends then only queue. A sign of life is a
-// heartbeat from a running `wait` (listener.json) or a patch (state.json's mtime: only the agent
-// writes it). It counts for LISTENER_FRESH_MS: the wait loop re-runs `wait` every few seconds, so
-// this spans the gap between one wait and the next, yet a listener that is gone shows within
-// half a minute. A `serve` whose output a Monitor reads is itself the listener (see stdoutIsRead).
-const LISTENER_FRESH_MS = 30_000;
+// The page says "listening" only while a process that delivers a Send runs (owner, 9 Dec 2026: the banner must be true): the
+// session's waiter (waiter.json, see cmdWaiter), the agent's own `wait` (listener.json), a `serve` whose output a Monitor reads
+// (stdoutIsRead), or the session's handler. A heartbeat counts only while its pid is alive and it is under LISTENER_FRESH_MS old.
+// A patch is no longer a sign: an agent that patched and ended its turn hears nothing (most grill pages said "listening" then).
+const LISTENER_FRESH_MS = 10_000;
 const HEARTBEAT_MS = 2000;
+const readJsonFile = (file) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; } };
+// A live heartbeat file: {pid, at} with the pid running and the beat fresh, else null.
+function liveBeat(file) {
+  const b = readJsonFile(file);
+  const t = b && Date.parse(b.at);
+  return b && Number.isFinite(t) && b.pid && alive(b.pid) && Date.now() - t <= LISTENER_FRESH_MS ? { ...b, t } : null;
+}
 // Does anything read what this process prints? Under a Monitor stdout is a pipe the harness
 // reads. Detached (stdout is serve.log), sent to /dev/null or NUL, or left on a terminal, nobody
 // is. If stdout cannot be inspected, assume a pipe: a false "nobody listening" is the worse error.
@@ -271,12 +290,68 @@ function makeHookRunner(session) {
 function listenerOf(session, selfListening) {
   if (hookOf(session)) return { listening: true, via: "handler", at: new Date().toISOString(), session };
   if (selfListening) return { listening: true, via: "serve", at: new Date().toISOString(), session };
-  const signs = [];
-  try { const t = Date.parse(JSON.parse(fs.readFileSync(path.join(session, "listener.json"), "utf8")).at); if (Number.isFinite(t)) signs.push({ via: "wait", t }); } catch { /* no wait has run */ }
-  try { signs.push({ via: "patch", t: fs.statSync(path.join(session, "state.json")).mtimeMs }); } catch { /* no state */ }
-  const last = signs.sort((a, b) => b.t - a.t)[0];
-  if (!last) return { listening: false, via: null, at: null, session };
-  return { listening: Date.now() - last.t <= LISTENER_FRESH_MS, via: last.via, at: new Date(last.t).toISOString(), session };
+  const w = liveBeat(path.join(session, "listener.json"));
+  if (w) return { listening: true, via: "wait", at: new Date(w.t).toISOString(), session };
+  const k = liveBeat(path.join(session, "waiter.json"));
+  if (k) return { listening: true, via: "waiter", at: new Date(k.t).toISOString(), session };
+  return { listening: false, via: null, at: null, session };
+}
+
+// ---- waiter: the session's own listener, outliving the agent's turn ----
+// An agent's `wait` lives only as long as its turn: a chat worker that ends its turn (they all do: never poll) leaves its page with
+// no listener, and a Send then went to GOD to route by hand (9 Dec 2026: of the open grill pages only one had a `wait`). The waiter is
+// a detached process that serve starts for every open session with an agent on record (orca.json) and no handler: it beats
+// waiter.json, and each Send no running `wait` delivered (listener.json's `delivered`) it sends to the agent's Orca chat, which wakes
+// it (forwardSend). It stops when the session finishes or its server is gone (the next serve starts a new one); one per session.
+const WAITER_GRACE_MS = 1500;   // a running `wait` prints a Send within 250 ms and records it as delivered
+const waiterWanted = (session) => !hookOf(session) && !!agentAddress(readAgentTerminal(session)) && !(readState(session) || {}).finished;
+function ensureWaiter(session) {
+  if (!waiterWanted(session)) return null;
+  const b = readJsonFile(path.join(session, "waiter.json"));
+  if (b && b.pid && alive(b.pid)) return b.pid;
+  try {
+    const child = spawn(process.execPath, [SELF, "waiter", "--session", session], { detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    return child.pid;
+  } catch { return null; }
+}
+function cmdWaiter(o) {
+  const session = mustSession(o);
+  const file = path.join(session, "waiter.json");
+  const other = readJsonFile(file);
+  if (other && other.pid && other.pid !== process.pid && alive(other.pid)) { print({ type: "waiter", already: true, pid: other.pid }); return; }
+  const events = path.join(session, "events.jsonl");
+  const serverPid = () => (readJsonFile(path.join(session, "server.json")) || {}).pid;
+  const handled = () => Number(((readState(session) || {}).agent || {}).handled) || 0;
+  const delivered = () => Number((readJsonFile(path.join(session, "listener.json")) || {}).delivered) || 0;
+  // Sends up to here were taken or sent on already: the agent handled them, or a forward recorded them.
+  let done = Math.max(handled(), Number((readJsonFile(path.join(session, "forwarded.json")) || {}).seq) || 0);
+  let seenAt = 0, beat = 0;
+  const stop = () => { try { if ((readJsonFile(file) || {}).pid === process.pid) fs.rmSync(file, { force: true }); } catch { /* gone */ } process.exit(0); };
+  process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("SIGHUP", stop);
+  const tick = () => {
+    if (Date.now() - beat >= HEARTBEAT_MS) {
+      beat = Date.now();
+      if (!waiterWanted(session)) return stop();
+      const sp = serverPid();
+      if (!sp || !alive(sp)) return stop();
+      const mine = readJsonFile(file);
+      if (mine && mine.pid && mine.pid !== process.pid && alive(mine.pid)) return process.exit(0);   // lost a start race: one waiter
+      try { writeJson(file, { via: "waiter", pid: process.pid, at: new Date().toISOString(), to: agentAddress(readAgentTerminal(session)) }); } catch { /* next beat */ }
+    }
+    const last = lastSeq(events);
+    const taken = Math.max(done, handled(), delivered());
+    if (last > taken) {
+      if (!seenAt) seenAt = Date.now();
+      else if (Date.now() - seenAt >= WAITER_GRACE_MS) {
+        const r = forwardSend(session, last);
+        process.stderr.write(`grill waiter: Send ${last} ${r ? `sent to ${r.to}` : "reached neither the agent nor GOD"}\n`);
+        done = last; seenAt = 0;
+      }
+    } else seenAt = 0;
+    setTimeout(tick, 250);
+  };
+  tick();
 }
 
 // ---- serve ----
@@ -527,7 +602,9 @@ function cmdServe(o) {
       const line = JSON.stringify({ type: "send", seq: ++seq, at: new Date().toISOString(), session, actions: parsed.actions });
       fs.appendFileSync(events, line + "\n");
       process.stdout.write(line + "\n"); // this is what wakes the agent
-      if (!runHook() && !listenerOf(session, selfListening).listening) {     // its own process: the worker lists take seconds
+      // The waiter takes the Send to the agent (a dead one is restarted and takes every Send past what was taken); with no agent on
+      // record there is no waiter and an unheard Send goes to GOD.
+      if (!runHook() && !(!selfListening && ensureWaiter(session)) && !listenerOf(session, selfListening).listening) {
         try { spawn(process.execPath, [SELF, "forward", "--session", session, "--seq", String(seq)], { stdio: ["ignore", 2, 2], detached: true }).unref(); } catch { /* the Send is saved */ }
       }
       return json(res, 200, { ok: true, seq });
@@ -578,6 +655,8 @@ function cmdServe(o) {
     writeJson(serverFile, { url, port, pid: process.pid, started: new Date().toISOString(), host, ...(lanUrl ? { lanUrl } : {}) });
     print({ type: "ready", url, session, ...(lanUrl ? { lanUrl } : {}) });
     if (o.open || openCommand) openPage(url, openCommand);
+    // A Monitor reading this output is the listener itself; otherwise the session's waiter is, kept running while this server runs.
+    if (!selfListening) { ensureWaiter(session); setInterval(() => ensureWaiter(session), 5000).unref(); }
     // Sends saved while no server ran are handled at once, not at the handler's next backstop
     try { if (lastSeq(events) > (Number(JSON.parse(fs.readFileSync(stateFile, "utf8")).agent?.handled) || 0)) runHook(); } catch { /* no state yet */ }
   });
@@ -654,7 +733,12 @@ function cmdWait(o) {
       try { writeJson(listenerFile, { via: "wait", pid: process.pid, at: new Date().toISOString() }); } catch { /* next beat */ }
     }
     for (const { line, ev } of readEvents(events)) {
-      if ((Number(ev.seq) || 0) > after) { process.stdout.write(line + "\n"); process.exit(0); }
+      if ((Number(ev.seq) || 0) > after) {
+        // delivered: the waiter leaves this Send to the agent this wait prints it to (a later one still wakes the agent)
+        try { writeJson(listenerFile, { via: "wait", pid: process.pid, at: new Date().toISOString(), delivered: Number(ev.seq) }); } catch { /* the waiter wakes the agent once more */ }
+        process.stdout.write(line + "\n");
+        process.exit(0);
+      }
     }
     if (Date.now() >= deadline) process.exit(3);
     setTimeout(tick, 250);
@@ -977,7 +1061,7 @@ function cmdPatch(o) {
 }
 
 const o = parseArgs(process.argv.slice(2));
-const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, patch: cmdPatch, forward: cmdForward };
+const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, patch: cmdPatch, forward: cmdForward, waiter: cmdWaiter };
 // own keys only: `toString` and friends are inherited, not subcommands
 // serve --detach is async; an unexpected failure still owes the caller one line, not a stack trace.
 Promise.resolve((Object.hasOwn(cmds, o._[0] ?? "") ? cmds[o._[0]]

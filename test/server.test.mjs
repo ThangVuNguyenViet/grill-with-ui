@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-home-"));
-const env = { ...process.env, GRILL_HOME: home, ORCA_CLI_COMMAND: "false" }; delete env.ORCA_TERMINAL_HANDLE; // an unheard Send is forwarded: never to the real Orca delete env.ORCA_ENVIRONMENT;
+const env = { ...process.env, GRILL_HOME: home, ORCA_CLI_COMMAND: "false" }; delete env.ORCA_TERMINAL_HANDLE; delete env.ORCA_AGENT_SESSION_ID; delete env.ORCA_ENVIRONMENT; // an unheard Send is forwarded: never to the real Orca
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -422,7 +422,7 @@ const ago = (ms) => new Date(Date.now() - ms);
 // only the listener under test speaks.
 const quiet = (session) => utimesSync(join(session, "state.json"), ago(10 * 60_000), ago(10 * 60_000));
 
-test("listener: a serve nobody reads is not a listener; a running wait is; its heartbeat goes stale; a patch counts", async (t) => {
+test("listener: a serve nobody reads is not a listener; a running wait is; a stale or dead heartbeat is not; a patch is not", async (t) => {
   const { session } = newSession(tmp("grill-l-"));
   t.after(killSessionServer(session));
   quiet(session);
@@ -439,16 +439,14 @@ test("listener: a serve nobody reads is not a listener; a running wait is; its h
   assert.ok(Date.now() - Date.parse(l.at) < 5000, l.at);
   await new Promise((res) => { w.on("exit", res); w.kill(); });
 
-  // The heartbeat outlives the wait for a short grace (the loop re-runs wait), then goes stale.
-  writeFileSync(join(session, "listener.json"), JSON.stringify({ via: "wait", pid: w.pid, at: ago(5 * 60_000).toISOString() }));
-  l = await listener(ready.url);
-  assert.equal(l.listening, false, "a heartbeat minutes old is not a listener");
-  assert.equal(l.via, "wait", "the last sign is still reported");
+  // The wait is gone: its fresh heartbeat names a dead pid, so nobody listens (owner, 9 Dec 2026: 'listening' only while a waiter runs).
+  writeFileSync(join(session, "listener.json"), JSON.stringify({ via: "wait", pid: w.pid, at: new Date().toISOString() }));
+  assert.equal((await listener(ready.url)).listening, false, "a heartbeat from a process that is gone is not a listener");
+  writeFileSync(join(session, "listener.json"), JSON.stringify({ via: "wait", pid: process.pid, at: ago(5 * 60_000).toISOString() }));
+  assert.equal((await listener(ready.url)).listening, false, "a heartbeat minutes old is not a listener");
 
   run(["patch", "--session", session], { input: JSON.stringify({ agent: { status: "waiting" } }) });
-  l = await listener(ready.url);
-  assert.equal(l.listening, true, "the agent just patched state.json: it is active");
-  assert.equal(l.via, "patch");
+  assert.equal((await listener(ready.url)).listening, false, "an agent that patched and ended its turn hears nothing");
 });
 
 test("listener: a serve whose output is piped to a reader (a Monitor) is itself the listener", async (t) => {
@@ -1374,37 +1372,103 @@ test("on-send: a server started with Sends past agent.handled runs the handler o
   assert.equal(got.trim(), "run");
 });
 
-// owner, 8 Dec 2026: "I expect everything to be sendable". A Send that no handler and no agent hears goes to the session's Orca worker
-// (found by its terminal in the worker list), else to GOD; forwarded.json says where; the Send stays pending for the woken agent.
+// owner, 8 Dec 2026: "I expect everything to be sendable"; 9 Dec 2026: every open grill page has a live waiter that survives the worker's
+// turn, and the banner says 'listening' only while one runs. The waiter sends each Send no `wait` delivered to the agent's chat (its Orca
+// session id from orca.json, no worker-list lookup), else to GOD; forwarded.json says where; the Send stays pending for the woken agent.
 function fakeOrca(sendFails) {
   const bin = tmp("grill-fwd-orca-");
   const log = join(bin, "calls.log");
   const fake = join(bin, "orca");
   writeFileSync(fake, `#!/bin/sh\necho "$@" >> "${log}"\ncase "$1 $2" in\n` +
-    `"orchestration worker-list") echo '{"ok":true,"result":{"workers":[{"dispatchId":"ctx_w1","terminal":"term_1","workspace":"x::/tmp"}]}}';;\n` +
-    `"orchestration run-list") echo '{"ok":true,"result":{"runs":[]}}';;\n` +
-    `"orchestration send") case "$*" in *dispatch:*) ${sendFails ? "exit 1" : "echo ok"};; *) echo ok;; esac;;\nesac\n`);
+    `"orchestration send") case "$*" in *orca_session_id:*|*term_1*) ${sendFails ? "exit 1" : "echo ok"};; *) echo ok;; esac;;\nesac\n`);
   chmodSync(fake, 0o755);
-  return { log, env: { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_ENVIRONMENT: "", ORCA_CLI_COMMAND: fake } };
+  return { log, env: { ...env, ORCA_TERMINAL_HANDLE: "term_1", ORCA_AGENT_SESSION_ID: "sess_1", ORCA_ENVIRONMENT: "", ORCA_CLI_COMMAND: fake } };
 }
-
-test("forward: an unheard Send on a detached server goes to the session's worker; forwarded.json says so and the Send stays pending", async (t) => {
-  const o = fakeOrca(false);
-  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "Fonts"], { encoding: "utf8", env: o.env, cwd: tmp("grill-fwd-") }));
-  t.after(killSessionServer(session));
+const readJ = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const until = async (fn, ms = 10000) => { const end = Date.now() + ms; let v; while (!(v = await fn()) && Date.now() < end) await sleep(100); return v; };
+const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// A session made by an agent in Orca (term_1, chat sess_1), its page served detached, as a worker's page is after its turn ends.
+function agentSession(o, prefix) {
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "Fonts"], { encoding: "utf8", env: o.env, cwd: tmp(prefix) }));
   quiet(session);
   const ready = JSON.parse(spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach"], { env: o.env, encoding: "utf8", timeout: 15000 }).stdout.trim());
-  assert.equal((await listener(ready.url)).listening, false);
+  return { session, ready };
+}
+
+test("waiter: a detached page has a live waiter; the page says listening; a Send wakes the agent's chat; forwarded.json says so; the Send stays pending", async (t) => {
+  const o = fakeOrca(false);
+  const { session, ready } = agentSession(o, "grill-fwd-");
+  t.after(killSessionServer(session));
+  assert.equal(readJ(join(session, "orca.json")).agentSession, "sess_1", "orca.json records the agent's chat session");
+  const l = await until(async () => { const x = await listener(ready.url); return x.listening && x; });
+  assert.equal(l && l.via, "waiter", "the waiter is the page's listener");
+  const w = readJ(join(session, "waiter.json"));
+  assert.ok(alivePid(w.pid), "waiter.json names a running process");
   assert.deepEqual(await (await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "why?" }] })).json(), { ok: true, seq: 1 });
-  let f = null;
-  for (let i = 0; i < 100 && !f; i++) { try { f = JSON.parse(readFileSync(join(session, "forwarded.json"), "utf8")); } catch { await sleep(100); } }
+  const f = await until(() => readJ(join(session, "forwarded.json")));
   assert.equal(f && f.to, "worker");
   assert.equal(f.seq, 1);
+  await sleep(800);
   const log = readFileSync(o.log, "utf8");
-  assert.equal(log.match(/^orchestration send/gm).length, 1);
-  assert.match(log, /--to dispatch:ctx_w1 --type handoff/);
+  assert.equal(log.match(/^orchestration send/gm).length, 1, "one wake per Send");
+  assert.match(log, /--to orca_session_id:sess_1 --type handoff/);
   assert.match(log, /pending --session/);
   assert.equal(run(["pending", "--session", session]).split("\n").length, 1, "the woken agent still takes the Send");
+});
+
+test("waiter: a Send a running wait delivered wakes no one; the next Send, after the wait has gone, does", async (t) => {
+  const o = fakeOrca(false);
+  const { session, ready } = agentSession(o, "grill-wd-");
+  t.after(killSessionServer(session));
+  await until(() => readJ(join(session, "waiter.json")));
+  const w = spawn(process.execPath, [SERVER, "wait", "--session", session, "--after", "0", "--timeout", "20"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const got = lineReader(w.stdout);
+  await until(() => readJ(join(session, "listener.json")));
+  await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "one" }] });
+  assert.equal(JSON.parse(await got.nth(1)).seq, 1, "the wait prints the Send");
+  await sleep(2500);
+  assert.equal(readJ(join(session, "forwarded.json")), null, "the waiter leaves a delivered Send alone");
+  // the agent's turn ends: its wait is gone, the waiter still runs, and the page still says listening
+  assert.equal((await listener(ready.url)).via, "waiter");
+  await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "two" }] });
+  const f = await until(() => readJ(join(session, "forwarded.json")));
+  assert.deepEqual([f && f.seq, f && f.to], [2, "worker"]);
+});
+
+test("waiter: one per session; it stops when the server stops or the session finishes, and the page then says nobody listens", async (t) => {
+  const o = fakeOrca(false);
+  const { session, ready } = agentSession(o, "grill-wl-");
+  t.after(killSessionServer(session));
+  const first = (await until(() => readJ(join(session, "waiter.json")))).pid;
+  const again = JSON.parse(execFileSync(process.execPath, [SERVER, "waiter", "--session", session], { encoding: "utf8", env: o.env }));
+  assert.deepEqual(again, { type: "waiter", already: true, pid: first });
+  run(["patch", "--session", session], { input: JSON.stringify({ finished: { doc: "docs/x.md", at: new Date().toISOString() } }) });
+  assert.ok(await until(() => !alivePid(first)), "a finished session's waiter stops");
+  assert.equal((await listener(ready.url)).listening, false);
+
+  // a new session: killing its server stops its waiter (the next serve starts one)
+  const b = agentSession(o, "grill-wl2-");
+  const pid = (await until(() => readJ(join(b.session, "waiter.json")))).pid;
+  killSessionServer(b.session)();
+  assert.ok(await until(() => !alivePid(pid)), "the waiter stops with its server");
+  const c = JSON.parse(spawnSync(process.execPath, [SERVER, "serve", "--session", b.session, "--detach"], { env: o.env, encoding: "utf8", timeout: 15000 }).stdout.trim());
+  t.after(killSessionServer(b.session));
+  assert.equal((await until(async () => { const x = await listener(c.url); return x.listening && x; })).via, "waiter", "a restarted server starts a waiter again");
+});
+
+test("waiter: a page with no agent on record has no waiter, says nobody listens, and its Sends go to GOD", async (t) => {
+  const o = fakeOrca(false);
+  const noAgent = { ...o.env }; delete noAgent.ORCA_TERMINAL_HANDLE; delete noAgent.ORCA_AGENT_SESSION_ID;
+  const { session } = JSON.parse(execFileSync(process.execPath, [SERVER, "new", "--topic", "Fonts"], { encoding: "utf8", env: noAgent, cwd: tmp("grill-na-") }));
+  const ready = JSON.parse(spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach"], { env: noAgent, encoding: "utf8", timeout: 15000 }).stdout.trim());
+  t.after(killSessionServer(session));
+  await sleep(1000);
+  assert.equal(readJ(join(session, "waiter.json")), null);
+  assert.equal((await listener(ready.url)).listening, false);
+  await post(ready.url, { actions: [{ q: "q1", type: "thread", text: "anyone?" }] });
+  const f = await until(() => readJ(join(session, "forwarded.json")));
+  assert.equal(f && f.to, "GOD");
+  assert.match(readFileSync(o.log, "utf8"), /--to bot:GOD --type handoff/);
 });
 
 test("forward: a worker Orca refuses (gone) sends the Send to GOD; a listened-to session forwards nothing", async (t) => {

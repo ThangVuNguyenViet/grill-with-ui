@@ -140,11 +140,17 @@ If the agent crashed or was closed, sends you made in the meantime are replayed 
 and the page tab you still have open reconnects on its own. Resume does not open a second
 tab; if you closed yours, open the URL the agent prints.
 
-An unfinished, reachable page shows **No agent is listening · sends will queue until it
-resumes** with a hollow amber dot when listener information confirms inactivity and the
-agent is not marked as working. A send then reads **Sent #N · queued until an agent listens**.
-The warning is hidden when listener information is unavailable; its absence alone does not
-guarantee that an agent is listening.
+Every page an agent started in Orca has a **waiter**: a detached `server.mjs waiter` process
+that the server starts and keeps running while the page is up and the grill is unfinished. It
+lives past the agent's turn, so a Send made while the agent is idle reaches the agent's Orca
+chat at once and wakes it (a Send the agent's own `wait` printed wakes nobody twice). The
+page says **Agent listening** only while a waiter, a `wait` or a Monitor is running (a live
+pid with a fresh heartbeat).
+
+A page with no agent on record (no `orca.json`) has no waiter. It shows **No agent is
+listening · a Send goes to GOD** with a hollow amber dot, and a Send reads **Sent #N · handed
+to GOD**. The warning is hidden while the agent is working or when listener information is
+unavailable.
 
 ## Files
 
@@ -157,7 +163,10 @@ Session state lives outside your repo, so there is nothing to gitignore:
     state.json     written only by the agent, through `patch` (questions, recommendations, threads, status)
     events.jsonl   appended only by the page, one line per Send
     server.json    url, port and pid of the running server
-    listener.json  heartbeat written by a running `wait`
+    listener.json  heartbeat written by a running `wait`, and the Send it last delivered
+    waiter.json    heartbeat and pid of the session's waiter, and the address it wakes
+    orca.json      the Orca terminal and chat session of the agent that made the page
+    forwarded.json the last Send the waiter (or, with no agent, the server) sent on, and to whom
     on-send.json   {"argv": [...]}: the session's own handler, run by the server on every Send (software-factory pages)
     serve.log      server output from `serve --detach`
     visual.html    the prototype or diagram, served at /visual

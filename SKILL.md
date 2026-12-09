@@ -30,8 +30,11 @@ Choose the mode from the tools actually available, not the agent's model name:
 Throughout this skill, **return to listening** means the appropriate action above. In wait
 mode stop only after Finish and any final visual export are complete, the user explicitly
 pauses/stops the interview, or a tool failure prevents continuing. If you must stop, say that
-the listener is inactive; never claim you are still listening. A Send while nobody listens comes
-to your Orca chat as a handoff (else to GOD) and wakes you (`server.mjs forward`). On resume, drain `pending` as Resume step 3 describes before
+the listener is inactive; never claim you are still listening. In Orca your turn may end: the
+server keeps a detached `server.mjs waiter` running for your page, so each Send your own `wait`
+did not print comes to your Orca chat as a handoff and wakes you (start `serve` from your own
+chat, so `orca.json` records your chat session; never start or kill a waiter yourself). On a
+wake, and on resume, drain `pending` as Resume step 3 describes before
 waiting for new events.
 
 **You change `state.json` only through `patch`** (next section), never with a file-write or
